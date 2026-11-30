@@ -490,7 +490,7 @@ class BoxBuilder_Admin {
 
         $box_tax_class = $product->get_tax_class();
 
-        foreach ( $items as $item_id => $item_settings ) {
+        foreach ( array_keys( $items ) as $item_id ) {
             $item_product = wc_get_product( $item_id );
 
             if (

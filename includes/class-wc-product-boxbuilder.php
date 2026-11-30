@@ -52,16 +52,6 @@ class WC_Product_BoxBuilder extends WC_Product {
         return 'no' !== $this->get_meta( '_boxbuilder_allow_extras', true );
     }
 
-    public function get_box_min() {
-
-        return $this->get_min_products();
-    }
-
-    public function get_box_max() {
-
-        return $this->get_max_products();
-    }
-
     public function get_pricing_mode() {
         $mode = $this->get_meta( '_boxbuilder_pricing', true );
 

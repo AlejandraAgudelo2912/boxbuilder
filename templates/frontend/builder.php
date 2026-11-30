@@ -15,10 +15,8 @@ $fixed_price = wc_get_price_to_display( $product );
     data-fixed-price="<?php echo esc_attr( $fixed_price ); ?>"
     data-currency="<?php echo esc_attr( get_woocommerce_currency() ); ?>"
     data-locale="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>"
-    data-mode="<?php echo esc_attr( $box_mode ); ?>"
     data-min-products="<?php echo esc_attr( $min_products ); ?>"
     data-max-products="<?php echo esc_attr( $max_products ); ?>"
-    data-allow-extras="<?php echo esc_attr( $allow_extras ? 'yes' : 'no' ); ?>"
     data-product-id="<?php echo esc_attr( $product->get_id() ); ?>"
     data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
 >
