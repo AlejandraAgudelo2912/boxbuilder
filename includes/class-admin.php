@@ -239,11 +239,13 @@ class BoxBuilder_Admin {
             return;
         }
 
+        wp_enqueue_media();
+
         wp_enqueue_script(
             'boxbuilder-admin-product-selector',
             BOXBUILDER_URL . 'assets/js/admin-product-selector.js',
             array( 'jquery', 'selectWoo', 'jquery-ui-sortable' ),
-            BOXBUILDER_VERSION,
+            filemtime( BOXBUILDER_PATH . 'assets/js/admin-product-selector.js' ),
             true
         );
     }
@@ -284,10 +286,57 @@ class BoxBuilder_Admin {
         $allow_extras = 'no' === $product->get_meta( '_boxbuilder_allow_extras', true )
             ? 'no'
             : 'yes';
+        $box_display_name = $product->get_meta( '_boxbuilder_display_name', true );
+        $box_display_name = is_string( $box_display_name ) ? $box_display_name : '';
+        $box_image_id     = absint( $product->get_meta( '_boxbuilder_image_id', true ) );
+        $box_image_preview = $box_image_id
+            ? wp_get_attachment_image( $box_image_id, 'thumbnail' )
+            : '';
 
         ?>
         <div id="boxbuilder_product_data"
             class="panel woocommerce_options_panel hidden show_if_boxbuilder">
+
+            <div class="options_group show_if_boxbuilder">
+                <?php
+                woocommerce_wp_text_input(
+                    array(
+                        'id'          => '_boxbuilder_display_name',
+                        'label'       => __( 'Nombre de la caja', 'boxbuilder-woocommerce' ),
+                        'description' => __( 'Nombre mostrado en la tarjeta fija del constructor. Si se deja vacío, se usa el nombre del producto de WooCommerce.', 'boxbuilder-woocommerce' ),
+                        'desc_tip'    => true,
+                        'value'       => $box_display_name,
+                    )
+                );
+                ?>
+
+                <p class="form-field">
+                    <label for="_boxbuilder_image_id"><?php esc_html_e( 'Imagen de la caja', 'boxbuilder-woocommerce' ); ?></label>
+                    <input
+                        type="hidden"
+                        id="_boxbuilder_image_id"
+                        name="_boxbuilder_image_id"
+                        value="<?php echo esc_attr( $box_image_id ); ?>"
+                    >
+                    <span
+                        id="boxbuilder-box-image-preview"
+                        class="boxbuilder-box-image-preview"
+                        data-empty-text="<?php esc_attr_e( 'Se usará la imagen destacada del producto si no eliges otra.', 'boxbuilder-woocommerce' ); ?>"
+                    >
+                        <?php if ( $box_image_preview ) : ?>
+                            <?php echo wp_kses_post( $box_image_preview ); ?>
+                        <?php else : ?>
+                            <span><?php esc_html_e( 'Se usará la imagen destacada del producto si no eliges otra.', 'boxbuilder-woocommerce' ); ?></span>
+                        <?php endif; ?>
+                    </span>
+                    <button type="button" class="button" id="boxbuilder-select-box-image">
+                        <?php esc_html_e( 'Elegir imagen', 'boxbuilder-woocommerce' ); ?>
+                    </button>
+                    <button type="button" class="button" id="boxbuilder-remove-box-image" <?php disabled( ! $box_image_id ); ?>>
+                        <?php esc_html_e( 'Quitar imagen', 'boxbuilder-woocommerce' ); ?>
+                    </button>
+                </p>
+            </div>
 
             <div class="options_group">
 
@@ -471,6 +520,23 @@ class BoxBuilder_Admin {
             }
 
             return;
+        }
+
+        if ( isset( $_POST['_boxbuilder_display_name'] ) && is_scalar( $_POST['_boxbuilder_display_name'] ) ) {
+            $product->update_meta_data(
+                '_boxbuilder_display_name',
+                sanitize_text_field( wp_unslash( $_POST['_boxbuilder_display_name'] ) )
+            );
+        }
+
+        if ( isset( $_POST['_boxbuilder_image_id'] ) && is_scalar( $_POST['_boxbuilder_image_id'] ) ) {
+            $box_image_id = absint( wp_unslash( $_POST['_boxbuilder_image_id'] ) );
+
+            if ( $box_image_id && ! wp_attachment_is_image( $box_image_id ) ) {
+                $box_image_id = 0;
+            }
+
+            $product->update_meta_data( '_boxbuilder_image_id', $box_image_id );
         }
 
         if ( isset( $_POST['_boxbuilder_mode'] ) && is_scalar( $_POST['_boxbuilder_mode'] ) ) {

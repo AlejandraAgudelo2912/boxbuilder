@@ -11,6 +11,49 @@ jQuery(function ($) {
     // Campo que contiene el máximo global de unidades de la caja.
     const maxProductsField = $('#_boxbuilder_max_products');
 
+    const boxImageIdField = $('#_boxbuilder_image_id');
+    const boxImagePreview = $('#boxbuilder-box-image-preview');
+    const removeBoxImageButton = $('#boxbuilder-remove-box-image');
+
+    if (boxImageIdField.length && window.wp && window.wp.media) {
+        let imageFrame;
+
+        $('#boxbuilder-select-box-image').on('click', function (event) {
+            event.preventDefault();
+
+            if (!imageFrame) {
+                imageFrame = window.wp.media({
+                    title: 'Selecciona la imagen de la caja',
+                    button: { text: 'Usar imagen' },
+                    library: { type: 'image' },
+                    multiple: false
+                });
+
+                imageFrame.on('select', function () {
+                    const attachment = imageFrame.state().get('selection').first().toJSON();
+                    const imageUrl = attachment.sizes && attachment.sizes.thumbnail
+                        ? attachment.sizes.thumbnail.url
+                        : attachment.url;
+
+                    boxImageIdField.val(attachment.id);
+                    boxImagePreview.empty().append(
+                        $('<img>', { src: imageUrl, alt: '' })
+                    );
+                    removeBoxImageButton.prop('disabled', false);
+                });
+            }
+
+            imageFrame.open();
+        });
+
+        removeBoxImageButton.on('click', function (event) {
+            event.preventDefault();
+            boxImageIdField.val('');
+            boxImagePreview.text(boxImagePreview.data('emptyText'));
+            removeBoxImageButton.prop('disabled', true);
+        });
+    }
+
     // Si no estamos en la pantalla de BoxBuilder, no hacemos nada.
     if (!productSelector.length || !productsTable.length) {
         return;

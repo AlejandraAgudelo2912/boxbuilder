@@ -256,6 +256,28 @@ class BoxBuilder_Frontend {
         $max_products = $product->get_max_products();
         $box_mode     = $product->get_box_mode();
         $allow_extras = $product->get_allow_extras();
+        $stored_box_display_name = $product->get_meta( '_boxbuilder_display_name', true );
+        $box_display_name = is_string( $stored_box_display_name )
+            ? trim( $stored_box_display_name )
+            : '';
+
+        if ( '' === $box_display_name ) {
+            $box_display_name = $product->get_name();
+        }
+
+        $box_image_id = absint( $product->get_meta( '_boxbuilder_image_id', true ) );
+
+        if ( ! $box_image_id || ! wp_attachment_is_image( $box_image_id ) ) {
+            $box_image_id = $product->get_image_id();
+        }
+
+        $box_image_html = $box_image_id
+            ? wp_get_attachment_image( $box_image_id, 'woocommerce_thumbnail' )
+            : '';
+
+        if ( ! $box_image_html ) {
+            $box_image_html = wc_placeholder_img( 'woocommerce_thumbnail' );
+        }
 
         $box_products    = array();
         $stock_cap       = function ( $candidate ) {
