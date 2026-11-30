@@ -13,6 +13,15 @@ class BoxBuilder_Cart {
     public function __construct() {
 
         add_action(
+            'wp_ajax_boxbuilder_get_nonce',
+            array( $this, 'ajax_get_nonce' )
+        );
+        add_action(
+            'wp_ajax_nopriv_boxbuilder_get_nonce',
+            array( $this, 'ajax_get_nonce' )
+        );
+
+        add_action(
             'wp_ajax_boxbuilder_search_products',
             array( $this, 'ajax_search_products' )
         );
@@ -334,9 +343,11 @@ class BoxBuilder_Cart {
 
     public function ajax_search_products() {
 
-        if ( ! check_ajax_referer( 'boxbuilder_add_to_cart', 'nonce', false ) ) {
+        $nonce_error = $this->verify_public_request();
+
+        if ( $nonce_error ) {
             wp_send_json_error(
-                array( 'message' => __( 'La sesión ha caducado. Recarga la página.', 'boxbuilder-woocommerce' ) ),
+                array( 'message' => $nonce_error ),
                 403
             );
         }
@@ -401,9 +412,11 @@ class BoxBuilder_Cart {
 
     public function ajax_get_extra_recommendations() {
 
-        if ( ! check_ajax_referer( 'boxbuilder_add_to_cart', 'nonce', false ) ) {
+        $nonce_error = $this->verify_public_request();
+
+        if ( $nonce_error ) {
             wp_send_json_error(
-                array( 'message' => __( 'La sesión ha caducado. Recarga la página.', 'boxbuilder-woocommerce' ) ),
+                array( 'message' => $nonce_error ),
                 403
             );
         }
@@ -455,6 +468,53 @@ class BoxBuilder_Cart {
         }
 
         wp_send_json_success( array( 'results' => $recommendations ) );
+    }
+
+    public function ajax_get_nonce() {
+
+        nocache_headers();
+
+        wp_send_json_success(
+            array(
+                'nonce' => wp_create_nonce( 'boxbuilder_add_to_cart' ),
+            )
+        );
+    }
+
+    private function verify_public_request() {
+
+        if ( ! check_ajax_referer( 'boxbuilder_add_to_cart', 'nonce', false ) ) {
+            return __( 'La sesión ha caducado. Recarga la página.', 'boxbuilder-woocommerce' );
+        }
+
+        $action = isset( $_POST['action'] ) && is_scalar( $_POST['action'] )
+            ? sanitize_key( wp_unslash( $_POST['action'] ) )
+            : '';
+        $limit  = 'boxbuilder_search_products' === $action ? 60 : 30;
+
+        if ( ! $this->check_public_request_rate_limit( $action, $limit, 60 ) ) {
+            return __( 'Has realizado demasiadas solicitudes. Espera un momento e inténtalo de nuevo.', 'boxbuilder-woocommerce' );
+        }
+
+        return '';
+    }
+
+    private function check_public_request_rate_limit( $action, $limit, $window_seconds ) {
+
+        $ip = isset( $_SERVER['REMOTE_ADDR'] ) && is_string( $_SERVER['REMOTE_ADDR'] )
+            ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) )
+            : 'unknown';
+        $identity = hash( 'sha256', $ip );
+        $key = 'boxbuilder_rl_' . md5( $action . '_' . $identity );
+        $attempts = (int) get_transient( $key );
+
+        if ( $attempts >= $limit ) {
+            return false;
+        }
+
+        set_transient( $key, $attempts + 1, $window_seconds );
+
+        return true;
     }
 
     private function get_stock_cap( $component ) {

@@ -19,6 +19,42 @@ document.addEventListener('DOMContentLoaded', function () {
         const searchInput = builder.querySelector('.boxbuilder-search-input');
         const searchStatus = builder.querySelector('.boxbuilder-search-status');
         const searchResults = builder.querySelector('.boxbuilder-search-results');
+        let noncePromise = null;
+
+        function getFreshNonce() {
+            if (noncePromise) {
+                return noncePromise;
+            }
+
+            const formData = new FormData();
+            formData.append('action', 'boxbuilder_get_nonce');
+
+            noncePromise = fetch(builder.dataset.ajaxUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                body: formData
+            })
+                .then(function (response) {
+                    return response.json();
+                })
+                .then(function (result) {
+                    if (!result || !result.success || !result.data.nonce) {
+                        throw new Error('No se ha podido iniciar la sesión de búsqueda.');
+                    }
+
+                    builder.dataset.nonce = result.data.nonce;
+                    window.setTimeout(function () {
+                        noncePromise = null;
+                    }, 60 * 60 * 1000);
+                    return builder.dataset.nonce;
+                })
+                .catch(function (error) {
+                    noncePromise = null;
+                    throw error;
+                });
+
+            return noncePromise;
+        }
 
         const pricingMode = builder.dataset.pricingMode || 'dynamic';
         const fixedPrice = parseFloat(builder.dataset.fixedPrice) || 0;
@@ -424,24 +460,38 @@ document.addEventListener('DOMContentLoaded', function () {
             const controller = new AbortController();
             searchController = controller;
 
-            const formData = new FormData();
-            formData.append('action', 'boxbuilder_search_products');
-            formData.append('nonce', builder.dataset.nonce);
-            formData.append('product_id', builder.dataset.productId);
-            formData.append('term', term);
-
             setSearchStatus('Buscando…');
 
-            fetch(builder.dataset.ajaxUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                body: formData,
-                signal: controller.signal
-            })
+            getFreshNonce()
+                .then(function (nonce) {
+                    if (controller.signal.aborted) {
+                        return null;
+                    }
+
+                    const formData = new FormData();
+                    formData.append('action', 'boxbuilder_search_products');
+                    formData.append('nonce', nonce);
+                    formData.append('product_id', builder.dataset.productId);
+                    formData.append('term', term);
+
+                    return fetch(builder.dataset.ajaxUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        body: formData,
+                        signal: controller.signal
+                    });
+                })
                 .then(function (response) {
+                    if (!response) {
+                        return null;
+                    }
                     return response.json();
                 })
                 .then(function (result) {
+
+                    if (!result) {
+                        return;
+                    }
 
                     if (controller.signal.aborted) {
                         return;
@@ -577,17 +627,20 @@ document.addEventListener('DOMContentLoaded', function () {
                 ? []
                 : JSON.parse(card.dataset.recommendations || '[]');
 
-            const formData = new FormData();
-            formData.append('action', 'boxbuilder_get_extra_recommendations');
-            formData.append('nonce', builder.dataset.nonce);
-            formData.append('product_id', builder.dataset.productId);
-            formData.append('source_id', sourceId);
+            getFreshNonce()
+                .then(function (nonce) {
+                    const formData = new FormData();
+                    formData.append('action', 'boxbuilder_get_extra_recommendations');
+                    formData.append('nonce', nonce);
+                    formData.append('product_id', builder.dataset.productId);
+                    formData.append('source_id', sourceId);
 
-            fetch(builder.dataset.ajaxUrl, {
-                method: 'POST',
-                credentials: 'same-origin',
-                body: formData
-            })
+                    return fetch(builder.dataset.ajaxUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        body: formData
+                    });
+                })
                 .then(function (response) {
                     return response.json();
                 })

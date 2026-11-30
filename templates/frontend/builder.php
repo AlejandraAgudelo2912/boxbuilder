@@ -21,7 +21,6 @@ $fixed_price = wc_get_price_to_display( $product );
     data-allow-extras="<?php echo esc_attr( $allow_extras ? 'yes' : 'no' ); ?>"
     data-product-id="<?php echo esc_attr( $product->get_id() ); ?>"
     data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
-    data-nonce="<?php echo esc_attr( wp_create_nonce( 'boxbuilder_add_to_cart' ) ); ?>"
 >
     <header class="boxbuilder-header">
         <span class="boxbuilder-eyebrow">Crea tu selección</span>
