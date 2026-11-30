@@ -439,6 +439,22 @@ class BoxBuilder_Admin {
 
         $errors = array_merge( $errors, WC_Product_BoxBuilder::validate_limits( $max, $items ) );
 
+        $box_tax_class = $product->get_tax_class();
+
+        foreach ( $items as $item_id => $item_settings ) {
+            $item_product = wc_get_product( $item_id );
+
+            if (
+                $item_product instanceof WC_Product
+                && $item_product->get_tax_class() !== $box_tax_class
+            ) {
+                $errors[] = sprintf(
+                    __( 'El producto «%1$s» tiene una clase de IVA distinta a la caja. Todos los productos deben compartir el mismo IVA.', 'boxbuilder-woocommerce' ),
+                    $item_product->get_name()
+                );
+            }
+        }
+
         if ( '' !== $max && $min > $max ) {
             $errors[] = __( 'La cantidad mínima global no puede superar la cantidad máxima global.', 'boxbuilder-woocommerce' );
         }
