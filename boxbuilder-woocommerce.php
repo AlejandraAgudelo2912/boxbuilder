@@ -4,7 +4,7 @@
  * Plugin Name: BoxBuilder for WooCommerce
  * Description: Crea paquetes y cajas de productos personalizables para WooCommerce.
  * Version: 0.3.0
- * Author: BoxBuilder
+ * Author: Alejandra y Mariano
  * Text Domain: boxbuilder-woocommerce
  * Requires Plugins: woocommerce
  */

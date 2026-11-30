@@ -5,7 +5,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     builders.forEach(function (builder) {
 
-        const cards = Array.from(builder.querySelectorAll('.boxbuilder-product-card'));
+        const cards = Array.from(builder.querySelectorAll('.boxbuilder-product-card:not(.boxbuilder-fixed-box-card)'));
         const summaryItems = builder.querySelector('.boxbuilder-summary-items');
         const emptyMessage = builder.querySelector('.boxbuilder-summary-empty');
         const totalElement = builder.querySelector('.boxbuilder-total-price');
@@ -210,7 +210,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }).length;
 
             availableCount.textContent = visibleProducts
-                + (visibleProducts === 1 ? ' disponible' : ' disponibles');
+                + (visibleProducts === 1 ? ' producto disponible' : ' productos disponibles');
 
             summaryCount.textContent = Number.isFinite(maxProducts)
                 ? selectedCount + ' de ' + maxProducts + ' seleccionados'

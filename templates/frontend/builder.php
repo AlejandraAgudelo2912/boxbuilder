@@ -27,22 +27,38 @@ $fixed_price = wc_get_price_to_display( $product );
         <h2>Personaliza tu caja</h2>
         <p>Elige los productos que más te gusten y ajusta la cantidad de cada uno.</p>
 
-        <?php if ( '' !== $max_products ) : ?>
+        <?php if ( $min_products > 0 || '' !== $max_products ) : ?>
 
             <?php
-            // Aviso del máximo GLOBAL: suma de unidades de todos los productos.
-            $max_label = '<strong>' . esc_html( number_format_i18n( $max_products ) ) . '</strong>';
+            // Los límites globales cuentan unidades totales, no productos distintos.
+            $limit_messages = array();
 
-            if ( 1 === $max_products ) {
-                $limit_message = sprintf(
-                    /* translators: %s: número máximo de productos. */
-                    esc_html__( 'Esta caja admite un máximo de %s producto en total.', 'boxbuilder-woocommerce' ),
-                    $max_label
+            if ( $min_products > 0 ) {
+                $min_label = '<strong>' . esc_html( number_format_i18n( $min_products ) ) . '</strong>';
+                $limit_messages[] = sprintf(
+                    esc_html(
+                        _n(
+                            'Para añadir la caja, selecciona al menos %s unidad en total.',
+                            'Para añadir la caja, selecciona al menos %s unidades en total.',
+                            $min_products,
+                            'boxbuilder-woocommerce'
+                        )
+                    ),
+                    $min_label
                 );
-            } else {
-                $limit_message = sprintf(
-                    /* translators: %s: número máximo de productos. */
-                    esc_html__( 'Esta caja admite un máximo de %s productos en total. Puedes combinar los productos como quieras, siempre que no superes este límite.', 'boxbuilder-woocommerce' ),
+            }
+
+            if ( '' !== $max_products ) {
+                $max_label = '<strong>' . esc_html( number_format_i18n( $max_products ) ) . '</strong>';
+                $limit_messages[] = sprintf(
+                    esc_html(
+                        _n(
+                            'Esta caja admite un máximo de %s unidad en total.',
+                            'Esta caja admite un máximo de %s unidades en total. Puedes combinar los productos como quieras, siempre que no superes este límite.',
+                            $max_products,
+                            'boxbuilder-woocommerce'
+                        )
+                    ),
                     $max_label
                 );
             }
@@ -50,7 +66,7 @@ $fixed_price = wc_get_price_to_display( $product );
 
             <p class="boxbuilder-limit-notice" role="note">
                 <span class="boxbuilder-limit-notice-icon" aria-hidden="true">i</span>
-                <span><?php echo wp_kses( $limit_message, array( 'strong' => array() ) ); ?></span>
+                <span><?php echo wp_kses( implode( '<br>', $limit_messages ), array( 'strong' => array(), 'br' => array() ) ); ?></span>
             </p>
 
         <?php endif; ?>
@@ -71,8 +87,22 @@ $fixed_price = wc_get_price_to_display( $product );
 
             <div class="boxbuilder-section-heading">
                 <h3>Elige tus productos</h3>
-                <span><?php echo esc_html( count( $box_products ) ); ?> disponibles</span>
+                <span><?php echo esc_html( count( $box_products ) ); ?> productos disponibles</span>
             </div>
+
+            <div class="boxbuilder-products-grid">
+                <article class="boxbuilder-product-card boxbuilder-fixed-box-card">
+                    <div class="boxbuilder-product-image">
+                        <?php echo wp_kses_post( $box_image_html ); ?>
+                    </div>
+                    <div class="boxbuilder-product-info">
+                        <span class="boxbuilder-fixed-box-label"><?php esc_html_e( 'Caja incluida', 'boxbuilder-woocommerce' ); ?></span>
+                        <h4><?php echo esc_html( $box_display_name ); ?></h4>
+                        <p class="boxbuilder-fixed-box-note">
+                            <?php esc_html_e( 'Esta caja es fija y no se puede modificar.', 'boxbuilder-woocommerce' ); ?>
+                        </p>
+                    </div>
+                </article>
 
             <?php if ( empty( $box_products ) ) : ?>
 
@@ -81,8 +111,6 @@ $fixed_price = wc_get_price_to_display( $product );
                 </p>
 
             <?php else : ?>
-
-                <div class="boxbuilder-products-grid">
 
                     <?php foreach ( $box_products as $item ) : ?>
 
@@ -190,9 +218,9 @@ $fixed_price = wc_get_price_to_display( $product );
 
                     <?php endforeach; ?>
 
-                </div>
-
             <?php endif; ?>
+
+            </div>
 
             <?php if ( $allow_extras ) : ?>
                 <?php $search_id = wp_unique_id( 'boxbuilder-search-' ); ?>
@@ -203,9 +231,10 @@ $fixed_price = wc_get_price_to_display( $product );
                         class="boxbuilder-search-toggle"
                         aria-expanded="false"
                         aria-controls="<?php echo esc_attr( $search_id ); ?>-panel"
+                        aria-label="<?php esc_attr_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?>"
+                        title="<?php esc_attr_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?>"
                     >
                         <span class="boxbuilder-search-toggle-icon" aria-hidden="true">+</span>
-                        <span><?php esc_html_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?></span>
                     </button>
 
                     <div
