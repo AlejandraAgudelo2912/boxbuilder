@@ -1,18 +1,8 @@
 /* ========================================
-   BOXBUILDER - BUSCADOR Y MENSAJES
+   BOXBUILDER - BUSCADOR
    (usa las variables --bb-* de frontend-builder.css)
 ======================================== */
 
-.boxbuilder-message {
-    margin: 14px 0 0;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: #fdecec;
-    color: #b32d2e;
-    font-size: 13px;
-}
-
-.boxbuilder-message[hidden],
 .boxbuilder-search-panel[hidden],
 .boxbuilder-search-status[hidden],
 .boxbuilder-search-results[hidden] {
@@ -67,7 +57,7 @@
 }
 
 .boxbuilder-search-toggle:focus-visible {
-    outline: 3px solid rgba(192, 38, 45, .25);
+    outline: 3px solid color-mix(in srgb, var(--bb-primary) 25%, transparent);
     outline-offset: 4px;
     border-radius: 10px;
 }

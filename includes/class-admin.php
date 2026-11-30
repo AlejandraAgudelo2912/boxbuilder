@@ -115,6 +115,19 @@ class BoxBuilder_Admin {
     public function sanitize_style_options( $input ) {
 
         $defaults = self::get_default_style_options();
+
+        // Botón «Restablecer valores predeterminados»: se vuelve a la paleta original.
+        if ( isset( $_POST['boxbuilder_reset_styles'] ) ) {
+            add_settings_error(
+                self::STYLE_OPTION_NAME,
+                'styles_reset',
+                __( 'Se han restablecido los colores predeterminados.', 'boxbuilder-woocommerce' ),
+                'updated'
+            );
+
+            return $defaults;
+        }
+
         $input    = is_array( $input ) ? $input : array();
         $options  = array();
 
@@ -194,7 +207,20 @@ class BoxBuilder_Admin {
                         <?php endforeach; ?>
                     </tbody>
                 </table>
-                <?php submit_button( __( 'Guardar colores', 'boxbuilder-woocommerce' ) ); ?>
+                <p class="submit">
+                    <?php submit_button( __( 'Guardar colores', 'boxbuilder-woocommerce' ), 'primary', 'submit', false ); ?>
+                    <?php
+                    submit_button(
+                        __( 'Restablecer valores predeterminados', 'boxbuilder-woocommerce' ),
+                        'secondary',
+                        'boxbuilder_reset_styles',
+                        false,
+                        array(
+                            'onclick' => 'return confirm("' . esc_js( __( '¿Restablecer todos los colores a sus valores predeterminados? Se perderán tus colores personalizados.', 'boxbuilder-woocommerce' ) ) . '");',
+                        )
+                    );
+                    ?>
+                </p>
             </form>
         </div>
         <?php
