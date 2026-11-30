@@ -231,9 +231,10 @@ $fixed_price = wc_get_price_to_display( $product );
                         class="boxbuilder-search-toggle"
                         aria-expanded="false"
                         aria-controls="<?php echo esc_attr( $search_id ); ?>-panel"
+                        aria-label="<?php esc_attr_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?>"
+                        title="<?php esc_attr_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?>"
                     >
                         <span class="boxbuilder-search-toggle-icon" aria-hidden="true">+</span>
-                        <span><?php esc_html_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?></span>
                     </button>
 
                     <div
