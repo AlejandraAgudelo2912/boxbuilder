@@ -45,20 +45,9 @@ class BoxBuilder_Frontend {
     }
 
     public function enqueue_frontend_assets() {
+        $product_ids = $this->get_boxbuilder_product_ids_for_current_request();
 
-        $should_load = is_product();
-
-        global $post;
-
-        if (
-            ! $should_load &&
-            $post &&
-            has_shortcode( $post->post_content, 'boxbuilder' )
-        ) {
-            $should_load = true;
-        }
-
-        if ( ! $should_load ) {
+        if ( empty( $product_ids ) ) {
             return;
         }
 
@@ -82,12 +71,28 @@ class BoxBuilder_Frontend {
             '.boxbuilder-builder{' . $css_variables . '}'
         );
 
-        wp_enqueue_style(
-            'boxbuilder-frontend-extras',
-            BOXBUILDER_URL . 'assets/css/frontend-builder-extras.css',
-            array( 'boxbuilder-frontend' ),
-            filemtime( BOXBUILDER_PATH . 'assets/css/frontend-builder-extras.css' )
-        );
+        $allow_extras = false;
+
+        foreach ( $product_ids as $product_id ) {
+            $product = wc_get_product( $product_id );
+
+            if (
+                $product instanceof WC_Product_BoxBuilder
+                && $product->get_allow_extras()
+            ) {
+                $allow_extras = true;
+                break;
+            }
+        }
+
+        if ( $allow_extras ) {
+            wp_enqueue_style(
+                'boxbuilder-frontend-extras',
+                BOXBUILDER_URL . 'assets/css/frontend-builder-extras.css',
+                array( 'boxbuilder-frontend' ),
+                filemtime( BOXBUILDER_PATH . 'assets/css/frontend-builder-extras.css' )
+            );
+        }
 
         wp_enqueue_script(
             'boxbuilder-frontend',
@@ -156,6 +161,38 @@ class BoxBuilder_Frontend {
 
         return is_string( $_wp_current_template_content )
             && has_block( 'core/post-excerpt', $_wp_current_template_content );
+    }
+
+    private function get_boxbuilder_product_ids_for_current_request() {
+
+        $product_ids = array();
+
+        if ( is_product() ) {
+            $product_id = get_queried_object_id();
+            $product = wc_get_product( $product_id );
+
+            if ( $product instanceof WC_Product_BoxBuilder ) {
+                $product_ids[] = $product_id;
+            }
+        }
+
+        global $post;
+
+        if ( $post && has_shortcode( $post->post_content, 'boxbuilder' ) ) {
+            preg_match_all( '/' . get_shortcode_regex( array( 'boxbuilder' ) ) . '/', $post->post_content, $matches, PREG_SET_ORDER );
+
+            foreach ( $matches as $match ) {
+                $atts = shortcode_parse_atts( $match[3] );
+                $product_id = isset( $atts['id'] ) ? absint( $atts['id'] ) : 0;
+                $product = $product_id ? wc_get_product( $product_id ) : null;
+
+                if ( $product instanceof WC_Product_BoxBuilder ) {
+                    $product_ids[] = $product_id;
+                }
+            }
+        }
+
+        return array_values( array_unique( $product_ids ) );
     }
 
     private function get_product_section( $product_id ) {
