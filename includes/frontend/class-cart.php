@@ -88,6 +88,15 @@ class BoxBuilder_Cart {
             'woocommerce_restore_order_stock',
             array( $this, 'restore_components_stock' )
         );
+        add_action(
+            'woocommerce_checkout_order_created',
+            array( $this, 'reserve_component_stock' ),
+            11
+        );
+        add_action(
+            'woocommerce_store_api_checkout_order_processed',
+            array( $this, 'reserve_component_stock' )
+        );
 
         // Volver a la página de origen tras añadir (evita reenviar el formulario).
         add_filter(
@@ -611,6 +620,89 @@ class BoxBuilder_Cart {
     public function restore_components_stock( $order ) {
 
         $this->change_components_stock( $order, 'increase' );
+    }
+
+    public function reserve_component_stock( $order ) {
+
+        if ( ! $order instanceof WC_Order ) {
+            return;
+        }
+
+        $stock_quantities = array();
+
+        foreach ( $order->get_items( 'line_item' ) as $order_item ) {
+            $box = $order_item->get_product();
+
+            if ( ! $box instanceof WC_Product_BoxBuilder ) {
+                continue;
+            }
+
+            $box_quantity = absint( $order_item->get_quantity() );
+
+            if ( ! $box_quantity ) {
+                continue;
+            }
+
+            foreach ( $this->get_component_stock_quantities( $order_item ) as $component_id => $quantity_per_box ) {
+                $component = wc_get_product( $component_id );
+
+                if (
+                    ! $component instanceof WC_Product
+                    || ! $component->managing_stock()
+                    || $component->backorders_allowed()
+                ) {
+                    continue;
+                }
+
+                $stock_id = absint( $component->get_stock_managed_by_id() );
+
+                if ( ! $stock_id ) {
+                    continue;
+                }
+
+                $quantity = absint( $quantity_per_box ) * $box_quantity;
+                $stock_quantities[ $stock_id ] = isset( $stock_quantities[ $stock_id ] )
+                    ? $stock_quantities[ $stock_id ] + $quantity
+                    : $quantity;
+            }
+        }
+
+        if ( empty( $stock_quantities ) ) {
+            return;
+        }
+
+        // Reuse WooCommerce's atomic stock holds without persisting components as order lines.
+        $reservation_order = clone $order;
+
+        foreach ( $stock_quantities as $stock_id => $quantity ) {
+            $product = wc_get_product( $stock_id );
+
+            if ( ! $product instanceof WC_Product ) {
+                continue;
+            }
+
+            $item = new WC_Order_Item_Product();
+            $item->set_product( $product );
+            $item->set_quantity( $quantity );
+            $reservation_order->add_item( $item );
+        }
+
+        try {
+            wc_reserve_stock_for_order( $reservation_order );
+        } catch ( \Automattic\WooCommerce\Checkout\Helpers\ReserveStockException $exception ) {
+            if (
+                did_action( 'woocommerce_store_api_checkout_order_processed' )
+                && class_exists( \Automattic\WooCommerce\StoreApi\Exceptions\RouteException::class )
+            ) {
+                throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+                    $exception->getErrorCode(),
+                    esc_html( $exception->getMessage() ),
+                    $exception->getCode()
+                );
+            }
+
+            throw $exception;
+        }
     }
 
     private function change_components_stock( $order, $operation ) {
