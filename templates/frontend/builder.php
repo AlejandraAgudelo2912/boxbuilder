@@ -3,12 +3,10 @@
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
-?>
 
-<?php
-    $pricing_mode = $product->get_pricing_mode();
+$pricing_mode = $product->get_pricing_mode();
+$fixed_price = wc_get_price_to_display( $product );
 
-    $fixed_price = wc_get_price_to_display( $product );
 ?>
 
 <div
@@ -93,15 +91,12 @@ if ( ! defined( 'ABSPATH' ) ) {
                         $item_product = $item['product'];
                         $settings     = $item['settings'];
                         $recommendations = $item['recommendations'];
-                        $has_alternatives = $item['has_alternatives'];
                         $has_minimum = absint( $settings['min'] ) > 0;
-                        $can_replace = ! $has_minimum && $has_alternatives;
+                        $can_replace = ! $has_minimum;
                         $replace_title = __( 'Ver productos recomendados', 'boxbuilder-woocommerce' );
 
                         if ( $has_minimum ) {
                             $replace_title = __( 'Los productos con cantidad mínima no se pueden intercambiar.', 'boxbuilder-woocommerce' );
-                        } elseif ( ! $has_alternatives ) {
-                            $replace_title = __( 'Añade etiquetas compartidas a otros productos para ver recomendaciones.', 'boxbuilder-woocommerce' );
                         }
                         ?>
 

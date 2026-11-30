@@ -411,17 +411,24 @@ class BoxBuilder_Cart {
         $product_id = $this->get_posted_id( 'product_id' );
         $box        = wc_get_product( $product_id );
 
-        if ( ! $box instanceof WC_Product_BoxBuilder || ! $box->get_allow_extras() ) {
+        if ( ! $box instanceof WC_Product_BoxBuilder ) {
             wp_send_json_error(
-                array( 'message' => __( 'Esta caja no admite productos adicionales.', 'boxbuilder-woocommerce' ) ),
+                array( 'message' => __( 'La caja seleccionada no es válida.', 'boxbuilder-woocommerce' ) ),
                 403
             );
         }
 
         $source_id = $this->get_posted_id( 'source_id' );
         $source    = wc_get_product( $source_id );
+        $slots     = $box->get_box_items();
 
-        if ( ! $box->is_eligible_extra( $source ) ) {
+        if ( isset( $slots[ $source_id ] ) ) {
+            // Producto configurado en la caja (solo si no tiene cantidad mínima).
+            $alternatives = $box->get_recommended_replacements( $source_id, 5 );
+        } elseif ( $box->get_allow_extras() && $box->is_eligible_extra( $source ) ) {
+            // Producto adicional añadido con el buscador.
+            $alternatives = $box->get_product_recommendations( $source_id, 5 );
+        } else {
             wp_send_json_error(
                 array( 'message' => __( 'Este producto ya no está disponible para intercambiar.', 'boxbuilder-woocommerce' ) ),
                 400
@@ -430,7 +437,7 @@ class BoxBuilder_Cart {
 
         $recommendations = array();
 
-        foreach ( $box->get_product_recommendations( $source->get_id(), 5 ) as $recommendation ) {
+        foreach ( $alternatives as $recommendation ) {
 
             $image_url = wp_get_attachment_image_url(
                 $recommendation->get_image_id(),

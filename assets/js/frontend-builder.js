@@ -107,8 +107,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // Respetar el mínimo individual.
             minusButton.disabled = state.quantity <= state.min;
             removeButton.disabled = state.min > 0;
-            recommendButton.disabled = !card.classList.contains('is-extra')
-                && getAvailableRecommendations(card).length === 0;
+            recommendButton.disabled = state.min > 0;
 
             // Respetar el máximo individual y el máximo global de la caja.
             plusButton.disabled =
@@ -557,49 +556,64 @@ document.addEventListener('DOMContentLoaded', function () {
 
         function openRecommendations(card) {
 
-            if (card.classList.contains('is-extra')) {
-                recommendationList.innerHTML = '';
-                recommendationEmpty.textContent = 'Buscando productos recomendados…';
-                recommendationEmpty.hidden = false;
+            const isExtra = card.classList.contains('is-extra');
+
+            // Las alternativas de un producto de la caja no cambian: se piden una sola vez.
+            if (!isExtra && card.alternativeOptions) {
+                renderRecommendations(card, card.alternativeOptions);
                 recommendationDialog.showModal();
-
-                const formData = new FormData();
-                formData.append('action', 'boxbuilder_get_extra_recommendations');
-                formData.append('nonce', builder.dataset.nonce);
-                formData.append('product_id', builder.dataset.productId);
-                formData.append('source_id', card.dataset.productId);
-
-                fetch(builder.dataset.ajaxUrl, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    body: formData
-                })
-                    .then(function (response) {
-                        return response.json();
-                    })
-                    .then(function (result) {
-
-                        if (!result || !result.success) {
-                            throw new Error(
-                                result && result.data && result.data.message
-                                    ? result.data.message
-                                    : 'No se han podido cargar los productos recomendados.'
-                            );
-                        }
-
-                        renderRecommendations(card, result.data.results || []);
-                    })
-                    .catch(function (error) {
-                        recommendationList.innerHTML = '';
-                        recommendationEmpty.textContent = error.message;
-                        recommendationEmpty.hidden = false;
-                    });
-
                 return;
             }
 
-            renderRecommendations(card, JSON.parse(card.dataset.recommendations || '[]'));
+            recommendationList.innerHTML = '';
+            recommendationEmpty.textContent = 'Buscando productos recomendados…';
+            recommendationEmpty.hidden = false;
             recommendationDialog.showModal();
+
+            // Un producto de la caja se consulta por su posición original (slot) y el
+            // producto original se ofrece como primera opción para poder volver a él.
+            const sourceId = isExtra ? card.dataset.productId : card.dataset.slotId;
+            const originalOptions = isExtra
+                ? []
+                : JSON.parse(card.dataset.recommendations || '[]');
+
+            const formData = new FormData();
+            formData.append('action', 'boxbuilder_get_extra_recommendations');
+            formData.append('nonce', builder.dataset.nonce);
+            formData.append('product_id', builder.dataset.productId);
+            formData.append('source_id', sourceId);
+
+            fetch(builder.dataset.ajaxUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                body: formData
+            })
+                .then(function (response) {
+                    return response.json();
+                })
+                .then(function (result) {
+
+                    if (!result || !result.success) {
+                        throw new Error(
+                            result && result.data && result.data.message
+                                ? result.data.message
+                                : 'No se han podido cargar los productos recomendados.'
+                        );
+                    }
+
+                    const options = originalOptions.concat(result.data.results || []);
+
+                    if (!isExtra) {
+                        card.alternativeOptions = options;
+                    }
+
+                    renderRecommendations(card, options);
+                })
+                .catch(function (error) {
+                    recommendationList.innerHTML = '';
+                    recommendationEmpty.textContent = error.message;
+                    recommendationEmpty.hidden = false;
+                });
         }
 
         // Unidades ya asignadas al ajustar las cantidades iniciales.

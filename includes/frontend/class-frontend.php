@@ -298,29 +298,12 @@ class BoxBuilder_Frontend {
                 'max'   => $stock_cap( $item_product ),
             );
 
-            $alternatives = $product->get_recommended_replacements( $item_id, 5 );
-
-            foreach ( $alternatives as $recommendation ) {
-                $image_url = wp_get_attachment_image_url(
-                    $recommendation->get_image_id(),
-                    'woocommerce_thumbnail'
-                );
-
-                $recommendations[] = array(
-                    'id'    => $recommendation->get_id(),
-                    'name'  => $recommendation->get_name(),
-                    'price' => wc_get_price_to_display( $recommendation ),
-                    'image' => $image_url ? $image_url : wc_placeholder_img_src( 'woocommerce_thumbnail' ),
-                    'url'   => $recommendation->get_permalink(),
-                    'max'   => $stock_cap( $recommendation ),
-                );
-            }
-
+            // Solo se incluye el producto original (para poder volver a él).
+            // Las alternativas se piden por AJAX al pulsar el botón de intercambio.
             $box_products[] = array(
                 'product'         => $item_product,
                 'settings'        => $settings,
                 'recommendations' => $recommendations,
-                'has_alternatives' => ! empty( $alternatives ),
             );
         }
 
