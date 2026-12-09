@@ -7,6 +7,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class BoxBuilder_Product_Selector {
 
+    /**
+     * Productos enviados que no se han podido aceptar (tipo no compatible).
+     *
+     * @var string[]
+     */
+    private $dropped = array();
+
+    public function get_dropped_products() {
+        return $this->dropped;
+    }
+
     public function render_field( $product ) {
 
         $current_product_id = absint( $product->get_id() );
@@ -237,6 +248,7 @@ class BoxBuilder_Product_Selector {
         }
 
         $valid_products = array();
+        $this->dropped  = array();
 
         foreach ( $selected_products as $product_id ) {
             if ( ! is_scalar( $product_id ) || ! ctype_digit( (string) $product_id ) ) {
@@ -272,6 +284,7 @@ class BoxBuilder_Product_Selector {
             }
 
             if ( ! $is_valid ) {
+                $this->dropped[] = $selected_product->get_formatted_name();
                 continue;
             }
 

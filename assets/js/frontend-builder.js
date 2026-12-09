@@ -9,6 +9,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const summaryItems = builder.querySelector('.boxbuilder-summary-items');
         const emptyMessage = builder.querySelector('.boxbuilder-summary-empty');
         const totalElement = builder.querySelector('.boxbuilder-total-price');
+        const productSummary = builder.closest('.summary');
+        const productPriceElement = productSummary
+            ? productSummary.querySelector('.price')
+            : null;
         const addToCartButton = builder.querySelector('.boxbuilder-add-to-cart');
         const summaryCount = builder.querySelector('.boxbuilder-summary-count');
         const availableCount = builder.querySelector('.boxbuilder-section-heading > span');
@@ -233,6 +237,10 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             totalElement.textContent = formatPrice(total);
+
+            if (productPriceElement) {
+                productPriceElement.textContent = formatPrice(total);
+            }
 
             // El botón solo se activa con una selección válida (el servidor la vuelve a comprobar).
             addToCartButton.disabled = !(selectedCount > 0 && selectionIsValid);

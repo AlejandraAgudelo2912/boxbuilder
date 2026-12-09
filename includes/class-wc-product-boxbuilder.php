@@ -183,7 +183,6 @@ class WC_Product_BoxBuilder extends WC_Product {
                 $products,
                 function ( $candidate ) {
                     return $candidate->is_purchasable()
-                        && $candidate->get_tax_class() === $this->get_tax_class()
                         && $this->is_item_available( $candidate );
                 }
             )
@@ -213,7 +212,6 @@ class WC_Product_BoxBuilder extends WC_Product {
             || ! $replacement_product
             || ! $replacement_product->is_type( 'simple' )
             || ! $replacement_product->is_purchasable()
-            || $replacement_product->get_tax_class() !== $this->get_tax_class()
             || ! $this->is_item_available( $replacement_product )
         ) {
             return false;
@@ -489,14 +487,6 @@ class WC_Product_BoxBuilder extends WC_Product {
                 continue;
             }
 
-            if ( $item_product->get_tax_class() !== $this->get_tax_class() ) {
-                $errors[] = sprintf(
-                    __( 'El producto «%1$s» tiene una clase de IVA distinta a la caja. Todos los productos deben compartir el mismo IVA.', 'boxbuilder-woocommerce' ),
-                    $item_product->get_name()
-                );
-                continue;
-            }
-
             if ( ! $item_product->managing_stock() ) {
                 continue;
             }
@@ -699,10 +689,6 @@ class WC_Product_BoxBuilder extends WC_Product {
             return 'protected';
         }
 
-        if ( $item_product->get_tax_class() !== $this->get_tax_class() ) {
-            return 'tax_class';
-        }
-
         if ( ! $item_product->is_purchasable() ) {
             return 'not_purchasable';
         }
@@ -762,12 +748,6 @@ class WC_Product_BoxBuilder extends WC_Product {
                 return sprintf(
                     /* translators: %s: nombre del producto. */
                     __( 'El producto «%s» está agotado.', 'boxbuilder-woocommerce' ),
-                    $name
-                );
-
-            case 'tax_class':
-                return sprintf(
-                    __( 'El producto «%1$s» tiene una clase de IVA distinta a la caja. Todos los productos deben compartir el mismo IVA.', 'boxbuilder-woocommerce' ),
                     $name
                 );
 

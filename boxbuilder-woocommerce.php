@@ -68,7 +68,7 @@ function boxbuilder_add_product_type( $types ) {
 
 add_filter( 'product_type_selector', 'boxbuilder_add_product_type' );
 
-function boxbuilder_product_class( $classname, $product_type, $product_id ) {
+function boxbuilder_product_class( $classname, $product_type, $post_type = '', $product_id = 0 ) {
 
     if ( 'boxbuilder' === $product_type ) {
         return 'WC_Product_BoxBuilder';
@@ -81,5 +81,56 @@ add_filter(
     'woocommerce_product_class',
     'boxbuilder_product_class',
     10,
-    3
+    4
 );
+
+function boxbuilder_activate() {
+
+    if ( ! class_exists( 'WooCommerce' ) ) {
+        return;
+    }
+
+    // Tipos de producto de otros plugins de cajas/packs.
+    $legacy_types = apply_filters(
+        'boxbuilder_legacy_product_types',
+        array( 'bundle', 'woosb', 'yith_bundle', 'mix-and-match' )
+    );
+
+    $product_ids = get_posts(
+        array(
+            'post_type'   => 'product',
+            'post_status' => array( 'publish', 'draft', 'private' ),
+            'numberposts' => -1,
+            'fields'      => 'ids',
+            'tax_query'   => array(
+                array(
+                    'taxonomy' => 'product_type',
+                    'field'    => 'slug',
+                    'terms'    => $legacy_types,
+                ),
+            ),
+        )
+    );
+
+    foreach ( $product_ids as $product_id ) {
+
+        // Si ya tiene configuración de BoxBuilder, no la tocamos.
+        if ( '' !== get_post_meta( $product_id, '_boxbuilder_mode', true ) ) {
+            continue;
+        }
+
+        // Configuración por defecto.
+        update_post_meta( $product_id, '_boxbuilder_mode', 'custom' );
+        update_post_meta( $product_id, '_boxbuilder_pricing', 'fixed' );
+        update_post_meta( $product_id, '_boxbuilder_allow_extras', 'yes' );
+        update_post_meta( $product_id, '_boxbuilder_min_products', 1 );
+        update_post_meta( $product_id, '_boxbuilder_max_products', '' );
+
+        // Cambiar el tipo de producto a BoxBuilder.
+        wp_set_object_terms( $product_id, 'boxbuilder', 'product_type' );
+
+        wc_delete_product_transients( $product_id );
+    }
+}
+
+register_activation_hook( __FILE__, 'boxbuilder_activate' );
