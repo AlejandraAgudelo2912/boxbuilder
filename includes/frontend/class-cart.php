@@ -86,6 +86,12 @@ class BoxBuilder_Cart {
             3
         );
         add_filter(
+            'wpo_wcpdf_order_item_data',
+            array( $this, 'ensure_wcpdf_order_item_contents' ),
+            10,
+            3
+        );
+        add_filter(
             'woocommerce_order_item_get_formatted_meta_data',
             array( $this, 'hide_duplicate_order_item_contents' ),
             10,
@@ -348,6 +354,10 @@ class BoxBuilder_Cart {
 
     public function append_order_item_contents( $name, $item, $is_visible ) {
 
+        if ( false !== strpos( (string) $name, 'boxbuilder-order-item-content' ) ) {
+            return $name;
+        }
+
         if ( ! $item instanceof WC_Order_Item_Product ) {
             return $name;
         }
@@ -369,6 +379,39 @@ class BoxBuilder_Cart {
             . '<strong>' . esc_html__( 'Contenido de la caja:', 'boxbuilder-woocommerce' ) . '</strong> '
             . implode( '<br>', array_map( 'esc_html', $lines ) )
             . '</small>';
+    }
+
+    public function ensure_wcpdf_order_item_contents( $data, $order, $document_type ) {
+
+        if (
+            ! is_array( $data )
+            || ! isset( $data['name'], $data['item'] )
+            || ! $data['item'] instanceof WC_Order_Item_Product
+        ) {
+            return $data;
+        }
+
+        $product = $data['item']->get_product();
+
+        if (
+            $product instanceof WC_Product_BoxBuilder
+            && $order instanceof WC_Order
+        ) {
+            $include_tax = 'incl' === get_option( 'woocommerce_tax_display_cart', 'excl' );
+
+            $data['order_price'] = wc_price(
+                $order->get_line_total( $data['item'], $include_tax ),
+                array( 'currency' => $order->get_currency() )
+            );
+        }
+
+        $data['name'] = $this->append_order_item_contents(
+            $data['name'],
+            $data['item'],
+            false
+        );
+
+        return $data;
     }
 
     public function hide_duplicate_order_item_contents( $formatted_meta, $item ) {
