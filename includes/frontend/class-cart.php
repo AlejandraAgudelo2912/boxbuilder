@@ -79,6 +79,18 @@ class BoxBuilder_Cart {
             10,
             3
         );
+        add_filter(
+            'woocommerce_order_item_name',
+            array( $this, 'append_order_item_contents' ),
+            10,
+            3
+        );
+        add_filter(
+            'woocommerce_order_item_get_formatted_meta_data',
+            array( $this, 'hide_duplicate_order_item_contents' ),
+            10,
+            2
+        );
 
         add_action(
             'woocommerce_reduce_order_stock',
@@ -332,6 +344,98 @@ class BoxBuilder_Cart {
         if ( ! empty( $replacements ) ) {
             $item->add_meta_data( '_boxbuilder_replacements', $replacements, true );
         }
+    }
+
+    public function append_order_item_contents( $name, $item, $is_visible ) {
+
+        if ( ! $item instanceof WC_Order_Item_Product ) {
+            return $name;
+        }
+
+        $product = $item->get_product();
+
+        if ( ! $product instanceof WC_Product_BoxBuilder ) {
+            return $name;
+        }
+
+        $lines = $this->get_order_item_content_lines( $item );
+
+        if ( empty( $lines ) ) {
+            return $name;
+        }
+
+        return $name
+            . '<br><small class="boxbuilder-order-item-content">'
+            . '<strong>' . esc_html__( 'Contenido de la caja:', 'boxbuilder-woocommerce' ) . '</strong> '
+            . implode( '<br>', array_map( 'esc_html', $lines ) )
+            . '</small>';
+    }
+
+    public function hide_duplicate_order_item_contents( $formatted_meta, $item ) {
+
+        if ( ! $item instanceof WC_Order_Item_Product ) {
+            return $formatted_meta;
+        }
+
+        $product = $item->get_product();
+
+        if ( ! $product instanceof WC_Product_BoxBuilder ) {
+            return $formatted_meta;
+        }
+
+        $contents_label = __( 'Contenido de la caja', 'boxbuilder-woocommerce' );
+
+        foreach ( $formatted_meta as $meta_id => $meta ) {
+            if (
+                isset( $meta->display_key )
+                && $contents_label === $meta->display_key
+            ) {
+                unset( $formatted_meta[ $meta_id ] );
+            }
+        }
+
+        return $formatted_meta;
+    }
+
+    private function get_order_item_content_lines( $item ) {
+
+        $stored_items = $item->get_meta( '_boxbuilder_items', true );
+
+        if ( ! is_array( $stored_items ) ) {
+            return array();
+        }
+
+        $lines = array();
+
+        foreach ( $stored_items as $item_id => $stored_item ) {
+
+            if ( is_array( $stored_item ) ) {
+                $product_id = isset( $stored_item['id'] ) ? absint( $stored_item['id'] ) : 0;
+                $name       = isset( $stored_item['name'] ) && is_scalar( $stored_item['name'] )
+                    ? (string) $stored_item['name']
+                    : '';
+                $quantity   = isset( $stored_item['qty'] ) ? absint( $stored_item['qty'] ) : 0;
+            } else {
+                $product_id = is_scalar( $item_id ) && ctype_digit( (string) $item_id )
+                    ? absint( $item_id )
+                    : 0;
+                $name       = '';
+                $quantity   = is_scalar( $stored_item ) ? absint( $stored_item ) : 0;
+            }
+
+            if ( '' === $name && $product_id ) {
+                $component = wc_get_product( $product_id );
+                $name      = $component ? $component->get_name() : '#' . $product_id;
+            }
+
+            if ( '' === $name || ! $quantity ) {
+                continue;
+            }
+
+            $lines[] = sprintf( '%s × %d', $name, $quantity );
+        }
+
+        return $lines;
     }
 
     public function redirect_after_add( $url, $adding_to_cart = null ) {
