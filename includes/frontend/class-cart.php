@@ -37,6 +37,14 @@ class BoxBuilder_Cart {
             'wp_ajax_nopriv_boxbuilder_get_extra_recommendations',
             array( $this, 'ajax_get_extra_recommendations' )
         );
+        add_action(
+            'wp_ajax_boxbuilder_get_quote',
+            array( $this, 'ajax_get_quote' )
+        );
+        add_action(
+            'wp_ajax_nopriv_boxbuilder_get_quote',
+            array( $this, 'ajax_get_quote' )
+        );
         // Guardar el contenido de la caja en la línea de carrito.
         add_filter(
             'woocommerce_add_cart_item_data',
@@ -626,6 +634,49 @@ class BoxBuilder_Cart {
         wp_send_json_success( array( 'results' => $recommendations ) );
     }
 
+    public function ajax_get_quote() {
+
+        $nonce_error = $this->verify_public_request();
+
+        if ( $nonce_error ) {
+            wp_send_json_error(
+                array( 'message' => $nonce_error ),
+                403
+            );
+        }
+
+        // Necesario para que los impuestos dependan de la ubicación del cliente.
+        if ( null === WC()->cart ) {
+            wc_load_cart();
+        }
+
+        $box = wc_get_product( $this->get_posted_id( 'product_id' ) );
+
+        if ( ! $box instanceof WC_Product_BoxBuilder ) {
+            wp_send_json_error(
+                array( 'message' => __( 'La caja seleccionada no es válida.', 'boxbuilder-woocommerce' ) ),
+                403
+            );
+        }
+
+        // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $quantities = isset( $_POST['boxbuilder_quantities'] ) && is_array( $_POST['boxbuilder_quantities'] )
+            ? wp_unslash( $_POST['boxbuilder_quantities'] )
+            : array();
+        $replacements = isset( $_POST['boxbuilder_replacements'] ) && is_array( $_POST['boxbuilder_replacements'] )
+            ? wp_unslash( $_POST['boxbuilder_replacements'] )
+            : array();
+        // phpcs:enable
+
+        $quote = $box->get_quote( $quantities, $replacements );
+
+        wp_send_json_success(
+            array(
+                'price' => $quote['display_price'],
+            )
+        );
+    }
+
     public function ajax_get_nonce() {
 
         nocache_headers();
@@ -647,6 +698,11 @@ class BoxBuilder_Cart {
             ? sanitize_key( wp_unslash( $_POST['action'] ) )
             : '';
         $limit  = 'boxbuilder_search_products' === $action ? 60 : 30;
+
+        // El presupuesto se pide tras cada cambio de cantidades.
+        if ( 'boxbuilder_get_quote' === $action ) {
+            $limit = 120;
+        }
 
         if ( ! $this->check_public_request_rate_limit( $action, $limit, 60 ) ) {
             return __( 'Has realizado demasiadas solicitudes. Espera un momento e inténtalo de nuevo.', 'boxbuilder-woocommerce' );
