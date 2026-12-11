@@ -15,10 +15,8 @@ $fixed_price = wc_get_price_to_display( $product );
     data-fixed-price="<?php echo esc_attr( $fixed_price ); ?>"
     data-currency="<?php echo esc_attr( get_woocommerce_currency() ); ?>"
     data-locale="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>"
-    data-mode="<?php echo esc_attr( $box_mode ); ?>"
     data-min-products="<?php echo esc_attr( $min_products ); ?>"
     data-max-products="<?php echo esc_attr( $max_products ); ?>"
-    data-allow-extras="<?php echo esc_attr( $allow_extras ? 'yes' : 'no' ); ?>"
     data-product-id="<?php echo esc_attr( $product->get_id() ); ?>"
     data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
 >
@@ -226,31 +224,22 @@ $fixed_price = wc_get_price_to_display( $product );
                 <?php $search_id = wp_unique_id( 'boxbuilder-search-' ); ?>
 
                 <div class="boxbuilder-search">
-                    <button
-                        type="button"
-                        class="boxbuilder-search-toggle"
-                        aria-expanded="false"
-                        aria-controls="<?php echo esc_attr( $search_id ); ?>-panel"
-                        aria-label="<?php esc_attr_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?>"
-                        title="<?php esc_attr_e( 'Añadir otros productos de la tienda', 'boxbuilder-woocommerce' ); ?>"
-                    >
-                        <span class="boxbuilder-search-toggle-icon" aria-hidden="true">+</span>
-                    </button>
-
                     <div
                         class="boxbuilder-search-panel"
                         id="<?php echo esc_attr( $search_id ); ?>-panel"
-                        hidden
                     >
                         <label for="<?php echo esc_attr( $search_id ); ?>">
-                            <?php esc_html_e( 'Busca un producto', 'boxbuilder-woocommerce' ); ?>
+                            <?php esc_html_e( 'Completa tu selección', 'boxbuilder-woocommerce' ); ?>
                         </label>
+                        <p class="boxbuilder-search-description">
+                            <?php esc_html_e( 'Encuentra otros productos para añadir en la caja', 'boxbuilder-woocommerce' ); ?>
+                        </p>
 
                         <input
                             type="search"
                             id="<?php echo esc_attr( $search_id ); ?>"
                             class="boxbuilder-search-input"
-                            placeholder="<?php esc_attr_e( 'Busca por nombre…', 'boxbuilder-woocommerce' ); ?>"
+                            placeholder="<?php esc_attr_e( 'Busca tus productos favoritos', 'boxbuilder-woocommerce' ); ?>"
                             autocomplete="off"
                         >
 

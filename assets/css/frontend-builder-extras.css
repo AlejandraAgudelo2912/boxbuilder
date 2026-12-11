@@ -12,57 +12,11 @@
 /* Buscador */
 
 .boxbuilder-search {
-    margin: 0 0 14px;
+    margin: 16px 0 14px;
 }
 
-/* Icono discreto: círculo pequeño, solo contorno */
-.boxbuilder-search-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--bb-border);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--bb-muted);
-    cursor: pointer;
-    opacity: .75;
-    transition: opacity .2s ease, color .2s ease,
-                border-color .2s ease, background .2s ease;
-}
-
-.boxbuilder-search-toggle-icon {
-    display: block;
-    font-size: 18px;
-    font-weight: 400;
-    line-height: 1;
-    transition: transform .2s ease;
-}
-
-.boxbuilder-search-toggle:hover,
-.boxbuilder-search.is-open .boxbuilder-search-toggle {
-    opacity: 1;
-    color: var(--bb-primary);
-    border-color: var(--bb-primary);
-    background: var(--bb-surface);
-}
-
-.boxbuilder-search-toggle:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--bb-primary) 25%, transparent);
-    outline-offset: 2px;
-}
-
-/* El "+" gira a "×" al abrir el buscador */
-.boxbuilder-search.is-open .boxbuilder-search-toggle-icon {
-    transform: rotate(45deg);
-}
-
-/* El panel desplegado conserva el aspecto de tarjeta */
+/* El panel conserva el aspecto de tarjeta */
 .boxbuilder-search-panel {
-    margin-top: 10px;
     padding: 16px;
     border: 1px solid var(--bb-border);
     border-radius: 16px;
@@ -72,10 +26,17 @@
 
 .boxbuilder-search label {
     display: block;
-    margin-bottom: 8px;
+    margin-bottom: 2px;
     color: var(--bb-text);
     font-size: 14px;
     font-weight: 800;
+}
+
+.boxbuilder-search-description {
+    margin: 0 0 10px;
+    color: var(--bb-muted);
+    font-size: 12px;
+    line-height: 1.4;
 }
 
 .boxbuilder-search .boxbuilder-search-input {

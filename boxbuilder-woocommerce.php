@@ -13,6 +13,19 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+function boxbuilder_declare_hpos_compatibility() {
+
+    if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+        \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility(
+            'custom_order_tables',
+            __FILE__,
+            true
+        );
+    }
+}
+
+add_action( 'before_woocommerce_init', 'boxbuilder_declare_hpos_compatibility' );
+
 define( 'BOXBUILDER_VERSION', '0.3.0' );
 define( 'BOXBUILDER_PATH', plugin_dir_path( __FILE__ ) );
 define( 'BOXBUILDER_URL', plugin_dir_url( __FILE__ ) );
@@ -55,7 +68,7 @@ function boxbuilder_add_product_type( $types ) {
 
 add_filter( 'product_type_selector', 'boxbuilder_add_product_type' );
 
-function boxbuilder_product_class( $classname, $product_type, $product_id ) {
+function boxbuilder_product_class( $classname, $product_type, $post_type = '', $product_id = 0 ) {
 
     if ( 'boxbuilder' === $product_type ) {
         return 'WC_Product_BoxBuilder';
@@ -68,15 +81,9 @@ add_filter(
     'woocommerce_product_class',
     'boxbuilder_product_class',
     10,
-    3
+    4
 );
 
-
-
-/**
- * Al activar el plugin, convierte las cajas creadas con otros plugins
- * en cajas BoxBuilder con una configuración por defecto.
- */
 function boxbuilder_activate() {
 
     if ( ! class_exists( 'WooCommerce' ) ) {

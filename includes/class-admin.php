@@ -365,7 +365,7 @@ class BoxBuilder_Admin {
                     array(
                         'id'          => '_boxbuilder_pricing',
                         'label'       => __( 'Sistema de precios', 'boxbuilder-woocommerce' ),
-                        'description' => __( 'Precio fijo: el cliente paga el precio de la caja (campo «Precio» de arriba) más los productos adicionales que añada con el buscador. Suma de productos: la caja no tiene precio propio y el cliente paga la suma de los productos que elija.', 'boxbuilder-woocommerce' ),
+                        'description' => __( 'Precio fijo: el cliente paga el precio de la caja (campo «Precio» de arriba) más los productos adicionales que añada con el buscador. Suma de productos: el precio regular de WooCommerce se calcula al guardar con los productos y cantidades predeterminadas; durante la compra se cobra la suma de los productos que elija el cliente.', 'boxbuilder-woocommerce' ),
                         'desc_tip'    => true,
                         'value'       => $current_pricing,
                         'options'     => array(
@@ -427,6 +427,9 @@ class BoxBuilder_Admin {
             $this->product_selector->render_field( $product );
             ?>
 
+            <?php // Centinela: va al final del panel para detectar formularios recortados por el servidor. ?>
+            <input type="hidden" name="boxbuilder_form_present" value="1">
+
         </div>
         <?php
     }
@@ -447,6 +450,18 @@ class BoxBuilder_Admin {
             || ! current_user_can( 'edit_post', $product->get_id() )
             || ! wp_verify_nonce( $nonce, 'woocommerce_save_data' )
         ) {
+            return;
+        }
+
+        // Si el formulario de BoxBuilder no llegó completo (p. ej. por max_input_vars
+        // o un WAF), no se toca la configuración existente.
+        if ( empty( $_POST['boxbuilder_form_present'] ) ) {
+            if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+                WC_Admin_Meta_Boxes::add_error(
+                    __( 'BoxBuilder: el formulario llegó incompleto y no se ha modificado la configuración de la caja. Revisa el límite max_input_vars del servidor.', 'boxbuilder-woocommerce' )
+                );
+            }
+
             return;
         }
 
@@ -484,42 +499,37 @@ class BoxBuilder_Admin {
             }
         }
 
-        $items = $this->product_selector->get_submitted_products( $product->get_id() );
+        $items   = $this->product_selector->get_submitted_products( $product->get_id() );
+        $dropped = $this->product_selector->get_dropped_products();
+
+        if ( ! empty( $dropped ) && class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+            WC_Admin_Meta_Boxes::add_error(
+                sprintf(
+                    /* translators: %s: lista de productos. */
+                    __( 'BoxBuilder: estos productos no son compatibles y no se han añadido (usa productos simples o variaciones concretas): %s', 'boxbuilder-woocommerce' ),
+                    implode( ', ', $dropped )
+                )
+            );
+        }
 
         $errors = array_merge( $errors, WC_Product_BoxBuilder::validate_limits( $max, $items ) );
-
-        $box_tax_class = $product->get_tax_class();
-
-        foreach ( $items as $item_id => $item_settings ) {
-            $item_product = wc_get_product( $item_id );
-
-            if (
-                $item_product instanceof WC_Product
-                && $item_product->get_tax_class() !== $box_tax_class
-            ) {
-                $errors[] = sprintf(
-                    __( 'El producto «%1$s» tiene una clase de IVA distinta a la caja. Todos los productos deben compartir el mismo IVA.', 'boxbuilder-woocommerce' ),
-                    $item_product->get_name()
-                );
-            }
-        }
 
         if ( '' !== $max && $min > $max ) {
             $errors[] = __( 'La cantidad mínima global no puede superar la cantidad máxima global.', 'boxbuilder-woocommerce' );
         }
 
-        if ( ! empty( $errors ) ) {
-            if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
-                foreach ( array_unique( $errors ) as $error ) {
-                    WC_Admin_Meta_Boxes::add_error( $error );
-                }
+        // Guardado parcial: si hay errores se conservan los productos y límites
+        // anteriores, pero los ajustes generales sí se guardan.
+        $blocked = ! empty( $errors );
 
-                WC_Admin_Meta_Boxes::add_error(
-                    __( 'BoxBuilder: no se ha guardado la configuración. Corrige los valores e inténtalo de nuevo.', 'boxbuilder-woocommerce' )
-                );
+        if ( $blocked && class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+            foreach ( array_unique( $errors ) as $error ) {
+                WC_Admin_Meta_Boxes::add_error( $error );
             }
 
-            return;
+            WC_Admin_Meta_Boxes::add_error(
+                __( 'BoxBuilder: se han guardado los ajustes generales, pero NO los productos ni los límites. Corrige los errores indicados e inténtalo de nuevo.', 'boxbuilder-woocommerce' )
+            );
         }
 
         if ( isset( $_POST['_boxbuilder_display_name'] ) && is_scalar( $_POST['_boxbuilder_display_name'] ) ) {
@@ -563,8 +573,23 @@ class BoxBuilder_Admin {
                     ? 'yes'
                     : 'no'
         );
-        $product->update_meta_data( '_boxbuilder_min_products', $min );
-        $product->update_meta_data( '_boxbuilder_max_products', $max );
-        $product->update_meta_data( '_boxbuilder_products', $items );
+
+        if ( ! $blocked ) {
+            $product->update_meta_data( '_boxbuilder_min_products', $min );
+            $product->update_meta_data( '_boxbuilder_max_products', $max );
+            $product->update_meta_data( '_boxbuilder_products', $items );
+
+            if ( 'dynamic' === $product->get_pricing_mode() ) {
+                $default_selection = array();
+
+                foreach ( $items as $item_id => $settings ) {
+                    $default_selection[ $item_id ] = $settings['default'];
+                }
+
+                $calculated_price = $product->calculate_price( $default_selection );
+                $product->set_regular_price( $calculated_price );
+                $product->set_price( $calculated_price );
+            }
+        }
     }
 }

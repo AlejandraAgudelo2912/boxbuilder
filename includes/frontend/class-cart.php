@@ -37,6 +37,14 @@ class BoxBuilder_Cart {
             'wp_ajax_nopriv_boxbuilder_get_extra_recommendations',
             array( $this, 'ajax_get_extra_recommendations' )
         );
+        add_action(
+            'wp_ajax_boxbuilder_get_quote',
+            array( $this, 'ajax_get_quote' )
+        );
+        add_action(
+            'wp_ajax_nopriv_boxbuilder_get_quote',
+            array( $this, 'ajax_get_quote' )
+        );
         // Guardar el contenido de la caja en la línea de carrito.
         add_filter(
             'woocommerce_add_cart_item_data',
@@ -79,6 +87,24 @@ class BoxBuilder_Cart {
             10,
             3
         );
+        add_filter(
+            'woocommerce_order_item_name',
+            array( $this, 'append_order_item_contents' ),
+            10,
+            3
+        );
+        add_filter(
+            'wpo_wcpdf_order_item_data',
+            array( $this, 'ensure_wcpdf_order_item_contents' ),
+            10,
+            3
+        );
+        add_filter(
+            'woocommerce_order_item_get_formatted_meta_data',
+            array( $this, 'hide_duplicate_order_item_contents' ),
+            10,
+            2
+        );
 
         add_action(
             'woocommerce_reduce_order_stock',
@@ -87,6 +113,15 @@ class BoxBuilder_Cart {
         add_action(
             'woocommerce_restore_order_stock',
             array( $this, 'restore_components_stock' )
+        );
+        add_action(
+            'woocommerce_checkout_order_created',
+            array( $this, 'reserve_component_stock' ),
+            11
+        );
+        add_action(
+            'woocommerce_store_api_checkout_order_processed',
+            array( $this, 'reserve_component_stock' )
         );
 
         // Volver a la página de origen tras añadir (evita reenviar el formulario).
@@ -325,6 +360,135 @@ class BoxBuilder_Cart {
         }
     }
 
+    public function append_order_item_contents( $name, $item, $is_visible ) {
+
+        if ( false !== strpos( (string) $name, 'boxbuilder-order-item-content' ) ) {
+            return $name;
+        }
+
+        if ( ! $item instanceof WC_Order_Item_Product ) {
+            return $name;
+        }
+
+        $product = $item->get_product();
+
+        if ( ! $product instanceof WC_Product_BoxBuilder ) {
+            return $name;
+        }
+
+        $lines = $this->get_order_item_content_lines( $item );
+
+        if ( empty( $lines ) ) {
+            return $name;
+        }
+
+        return $name
+            . '<br><small class="boxbuilder-order-item-content">'
+            . '<strong>' . esc_html__( 'Contenido de la caja:', 'boxbuilder-woocommerce' ) . '</strong> '
+            . implode( '<br>', array_map( 'esc_html', $lines ) )
+            . '</small>';
+    }
+
+    public function ensure_wcpdf_order_item_contents( $data, $order, $document_type ) {
+
+        if (
+            ! is_array( $data )
+            || ! isset( $data['name'], $data['item'] )
+            || ! $data['item'] instanceof WC_Order_Item_Product
+        ) {
+            return $data;
+        }
+
+        $product = $data['item']->get_product();
+
+        if (
+            $product instanceof WC_Product_BoxBuilder
+            && $order instanceof WC_Order
+        ) {
+            $include_tax = 'incl' === get_option( 'woocommerce_tax_display_cart', 'excl' );
+
+            $data['order_price'] = wc_price(
+                $order->get_line_total( $data['item'], $include_tax ),
+                array( 'currency' => $order->get_currency() )
+            );
+        }
+
+        $data['name'] = $this->append_order_item_contents(
+            $data['name'],
+            $data['item'],
+            false
+        );
+
+        return $data;
+    }
+
+    public function hide_duplicate_order_item_contents( $formatted_meta, $item ) {
+
+        if ( ! $item instanceof WC_Order_Item_Product ) {
+            return $formatted_meta;
+        }
+
+        $product = $item->get_product();
+
+        if ( ! $product instanceof WC_Product_BoxBuilder ) {
+            return $formatted_meta;
+        }
+
+        $contents_label = __( 'Contenido de la caja', 'boxbuilder-woocommerce' );
+
+        foreach ( $formatted_meta as $meta_id => $meta ) {
+            if (
+                isset( $meta->display_key )
+                && $contents_label === $meta->display_key
+            ) {
+                unset( $formatted_meta[ $meta_id ] );
+            }
+        }
+
+        return $formatted_meta;
+    }
+
+    private function get_order_item_content_lines( $item ) {
+
+        $stored_items = $item->get_meta( '_boxbuilder_items', true );
+
+        if ( ! is_array( $stored_items ) ) {
+            return array();
+        }
+
+        $lines = array();
+
+        foreach ( $stored_items as $item_id => $stored_item ) {
+
+            if ( is_array( $stored_item ) ) {
+                $product_id = isset( $stored_item['id'] ) ? absint( $stored_item['id'] ) : 0;
+                $name       = isset( $stored_item['name'] ) && is_scalar( $stored_item['name'] )
+                    ? (string) $stored_item['name']
+                    : '';
+                $quantity   = isset( $stored_item['qty'] ) ? absint( $stored_item['qty'] ) : 0;
+            } else {
+                $product_id = is_scalar( $item_id ) && ctype_digit( (string) $item_id )
+                    ? absint( $item_id )
+                    : 0;
+                $name       = '';
+                $quantity   = is_scalar( $stored_item ) ? absint( $stored_item ) : 0;
+            }
+
+            if ( '' === $name && $product_id ) {
+                $component = wc_get_product( $product_id );
+                $name      = $component ? $component->get_name() : '#' . $product_id;
+            }
+
+            if ( '' === $name || ! $quantity ) {
+                continue;
+            }
+
+            $lines[] = sprintf( '%s × %d', $name, $quantity );
+        }
+
+        return $lines;
+    }
+
     public function redirect_after_add( $url, $adding_to_cart = null ) {
 
         if (
@@ -470,6 +634,49 @@ class BoxBuilder_Cart {
         wp_send_json_success( array( 'results' => $recommendations ) );
     }
 
+    public function ajax_get_quote() {
+
+        $nonce_error = $this->verify_public_request();
+
+        if ( $nonce_error ) {
+            wp_send_json_error(
+                array( 'message' => $nonce_error ),
+                403
+            );
+        }
+
+        // Necesario para que los impuestos dependan de la ubicación del cliente.
+        if ( null === WC()->cart ) {
+            wc_load_cart();
+        }
+
+        $box = wc_get_product( $this->get_posted_id( 'product_id' ) );
+
+        if ( ! $box instanceof WC_Product_BoxBuilder ) {
+            wp_send_json_error(
+                array( 'message' => __( 'La caja seleccionada no es válida.', 'boxbuilder-woocommerce' ) ),
+                403
+            );
+        }
+
+        // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $quantities = isset( $_POST['boxbuilder_quantities'] ) && is_array( $_POST['boxbuilder_quantities'] )
+            ? wp_unslash( $_POST['boxbuilder_quantities'] )
+            : array();
+        $replacements = isset( $_POST['boxbuilder_replacements'] ) && is_array( $_POST['boxbuilder_replacements'] )
+            ? wp_unslash( $_POST['boxbuilder_replacements'] )
+            : array();
+        // phpcs:enable
+
+        $quote = $box->get_quote( $quantities, $replacements );
+
+        wp_send_json_success(
+            array(
+                'price' => $quote['display_price'],
+            )
+        );
+    }
+
     public function ajax_get_nonce() {
 
         nocache_headers();
@@ -491,6 +698,11 @@ class BoxBuilder_Cart {
             ? sanitize_key( wp_unslash( $_POST['action'] ) )
             : '';
         $limit  = 'boxbuilder_search_products' === $action ? 60 : 30;
+
+        // El presupuesto se pide tras cada cambio de cantidades.
+        if ( 'boxbuilder_get_quote' === $action ) {
+            $limit = 120;
+        }
 
         if ( ! $this->check_public_request_rate_limit( $action, $limit, 60 ) ) {
             return __( 'Has realizado demasiadas solicitudes. Espera un momento e inténtalo de nuevo.', 'boxbuilder-woocommerce' );
@@ -611,6 +823,89 @@ class BoxBuilder_Cart {
     public function restore_components_stock( $order ) {
 
         $this->change_components_stock( $order, 'increase' );
+    }
+
+    public function reserve_component_stock( $order ) {
+
+        if ( ! $order instanceof WC_Order ) {
+            return;
+        }
+
+        $stock_quantities = array();
+
+        foreach ( $order->get_items( 'line_item' ) as $order_item ) {
+            $box = $order_item->get_product();
+
+            if ( ! $box instanceof WC_Product_BoxBuilder ) {
+                continue;
+            }
+
+            $box_quantity = absint( $order_item->get_quantity() );
+
+            if ( ! $box_quantity ) {
+                continue;
+            }
+
+            foreach ( $this->get_component_stock_quantities( $order_item ) as $component_id => $quantity_per_box ) {
+                $component = wc_get_product( $component_id );
+
+                if (
+                    ! $component instanceof WC_Product
+                    || ! $component->managing_stock()
+                    || $component->backorders_allowed()
+                ) {
+                    continue;
+                }
+
+                $stock_id = absint( $component->get_stock_managed_by_id() );
+
+                if ( ! $stock_id ) {
+                    continue;
+                }
+
+                $quantity = absint( $quantity_per_box ) * $box_quantity;
+                $stock_quantities[ $stock_id ] = isset( $stock_quantities[ $stock_id ] )
+                    ? $stock_quantities[ $stock_id ] + $quantity
+                    : $quantity;
+            }
+        }
+
+        if ( empty( $stock_quantities ) ) {
+            return;
+        }
+
+        // Reuse WooCommerce's atomic stock holds without persisting components as order lines.
+        $reservation_order = clone $order;
+
+        foreach ( $stock_quantities as $stock_id => $quantity ) {
+            $product = wc_get_product( $stock_id );
+
+            if ( ! $product instanceof WC_Product ) {
+                continue;
+            }
+
+            $item = new WC_Order_Item_Product();
+            $item->set_product( $product );
+            $item->set_quantity( $quantity );
+            $reservation_order->add_item( $item );
+        }
+
+        try {
+            wc_reserve_stock_for_order( $reservation_order );
+        } catch ( \Automattic\WooCommerce\Checkout\Helpers\ReserveStockException $exception ) {
+            if (
+                did_action( 'woocommerce_store_api_checkout_order_processed' )
+                && class_exists( \Automattic\WooCommerce\StoreApi\Exceptions\RouteException::class )
+            ) {
+                throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+                    $exception->getErrorCode(),
+                    esc_html( $exception->getMessage() ),
+                    $exception->getCode()
+                );
+            }
+
+            throw $exception;
+        }
     }
 
     private function change_components_stock( $order, $operation ) {

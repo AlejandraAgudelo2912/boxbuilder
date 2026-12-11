@@ -9,6 +9,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const summaryItems = builder.querySelector('.boxbuilder-summary-items');
         const emptyMessage = builder.querySelector('.boxbuilder-summary-empty');
         const totalElement = builder.querySelector('.boxbuilder-total-price');
+        const productSummary = builder.closest('.summary');
+        const productPriceElement = productSummary
+            ? productSummary.querySelector('.price')
+            : null;
         const addToCartButton = builder.querySelector('.boxbuilder-add-to-cart');
         const summaryCount = builder.querySelector('.boxbuilder-summary-count');
         const availableCount = builder.querySelector('.boxbuilder-section-heading > span');
@@ -67,6 +71,69 @@ document.addEventListener('DOMContentLoaded', function () {
         const maxProducts = Number.isNaN(parsedMax) ? Infinity : parsedMax;
         let searchTimer = null;
         let searchController = null;
+        let quoteTimer = null;
+        let quoteRequestId = 0;
+
+        // El total definitivo lo calcula el servidor con el mismo código que el carrito,
+        // el pedido y la factura. El cálculo local es solo una estimación inmediata.
+        function scheduleServerQuote() {
+
+            // Invalida cualquier respuesta anterior que siga en curso.
+            quoteRequestId += 1;
+
+            window.clearTimeout(quoteTimer);
+            quoteTimer = window.setTimeout(requestServerQuote, 250);
+
+        }
+
+        function requestServerQuote() {
+
+            const form = builder.querySelector('.boxbuilder-cart-form');
+            const requestId = quoteRequestId;
+
+            if (!form) {
+                return;
+            }
+
+            getFreshNonce()
+                .then(function (nonce) {
+                    const formData = new FormData(form);
+                    formData.set('action', 'boxbuilder_get_quote');
+                    formData.set('nonce', nonce);
+                    formData.set('product_id', builder.dataset.productId);
+
+                    return fetch(builder.dataset.ajaxUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        body: formData
+                    });
+                })
+                .then(function (response) {
+                    return response.json();
+                })
+                .then(function (result) {
+
+                    if (requestId !== quoteRequestId || !result || !result.success) {
+                        return;
+                    }
+
+                    const serverTotal = parseFloat(result.data.price);
+
+                    if (Number.isNaN(serverTotal)) {
+                        return;
+                    }
+
+                    totalElement.textContent = formatPrice(serverTotal);
+
+                    if (productPriceElement) {
+                        productPriceElement.textContent = formatPrice(serverTotal);
+                    }
+                })
+                .catch(function () {
+                    // Si falla, se mantiene la estimación local.
+                });
+
+        }
 
         // Límites generales de la caja.
         const minProducts = parseInt(builder.dataset.minProducts, 10) || 0;
@@ -233,6 +300,14 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             totalElement.textContent = formatPrice(total);
+
+            if (productPriceElement) {
+                productPriceElement.textContent = formatPrice(total);
+            }
+
+            if (selectedCount > 0) {
+                scheduleServerQuote();
+            }
 
             // El botón solo se activa con una selección válida (el servidor la vuelve a comprobar).
             addToCartButton.disabled = !(selectedCount > 0 && selectionIsValid);
@@ -691,40 +766,6 @@ document.addEventListener('DOMContentLoaded', function () {
             bindCard(card);
         });
 
-        // Despliegue del buscador con el botón «+».
-        const searchToggle = builder.querySelector('.boxbuilder-search-toggle');
-        const searchPanel = builder.querySelector('.boxbuilder-search-panel');
-
-        if (searchToggle && searchPanel) {
-            searchToggle.addEventListener('click', function () {
-
-                const willOpen = searchPanel.hidden;
-
-                searchPanel.hidden = !willOpen;
-                searchToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-                searchToggle.parentElement.classList.toggle('is-open', willOpen);
-
-                if (willOpen) {
-                    if (searchInput) {
-                        searchInput.focus();
-                    }
-                } else {
-                    // Al cerrar, limpiamos la búsqueda en curso.
-                    window.clearTimeout(searchTimer);
-
-                    if (searchController) {
-                        searchController.abort();
-                    }
-
-                    if (searchInput) {
-                        searchInput.value = '';
-                    }
-
-                    clearSearchResults();
-                    setSearchStatus('');
-                }
-            });
-        }
 
         if (searchInput) {
             searchInput.addEventListener('input', function () {
