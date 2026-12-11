@@ -699,40 +699,6 @@ document.addEventListener('DOMContentLoaded', function () {
             bindCard(card);
         });
 
-        // Despliegue del buscador con el botón «+».
-        const searchToggle = builder.querySelector('.boxbuilder-search-toggle');
-        const searchPanel = builder.querySelector('.boxbuilder-search-panel');
-
-        if (searchToggle && searchPanel) {
-            searchToggle.addEventListener('click', function () {
-
-                const willOpen = searchPanel.hidden;
-
-                searchPanel.hidden = !willOpen;
-                searchToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-                searchToggle.parentElement.classList.toggle('is-open', willOpen);
-
-                if (willOpen) {
-                    if (searchInput) {
-                        searchInput.focus();
-                    }
-                } else {
-                    // Al cerrar, limpiamos la búsqueda en curso.
-                    window.clearTimeout(searchTimer);
-
-                    if (searchController) {
-                        searchController.abort();
-                    }
-
-                    if (searchInput) {
-                        searchInput.value = '';
-                    }
-
-                    clearSearchResults();
-                    setSearchStatus('');
-                }
-            });
-        }
 
         if (searchInput) {
             searchInput.addEventListener('input', function () {
