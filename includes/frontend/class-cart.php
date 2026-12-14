@@ -101,6 +101,13 @@ class BoxBuilder_Cart {
             10,
             3
         );
+        // Unidades de la caja en el meta «unit_qty» (el que usan las facturas de la tienda).
+        add_action(
+            'woocommerce_checkout_create_order_line_item',
+            array( $this, 'add_unit_qty_meta' ),
+            99,
+            3
+        );
         add_filter(
             'woocommerce_order_item_name',
             array( $this, 'append_order_item_contents' ),
@@ -407,6 +414,28 @@ class BoxBuilder_Cart {
         }
     }
 
+    /**
+     * Guarda en la línea de la caja el meta «unit_qty» con el número de cajas,
+     * para que la columna «Metadatos del artículo» de la factura no salga vacía.
+     * Si otro plugin ya lo ha guardado, no se toca.
+     */
+    public function add_unit_qty_meta( $item, $cart_item_key, $values ) {
+
+        if ( empty( $this->get_selection( $values ) ) ) {
+            return;
+        }
+
+        $current = $item->get_meta( 'unit_qty', true );
+
+        if ( '' !== $current && null !== $current ) {
+            return;
+        }
+
+        $quantity = isset( $values['quantity'] ) ? absint( $values['quantity'] ) : 1;
+
+        $item->update_meta_data( 'unit_qty', max( 1, $quantity ) );
+    }
+
     public function append_order_item_contents( $name, $item, $is_visible ) {
 
         if ( false !== strpos( (string) $name, 'boxbuilder-order-item-content' ) ) {
@@ -579,23 +608,43 @@ class BoxBuilder_Cart {
             return $data;
         }
 
-        $product = $data['item']->get_product();
+        $item    = $data['item'];
+        $product = $item->get_product();
 
         if (
             $product instanceof WC_Product_BoxBuilder
             && $order instanceof WC_Order
+            && is_array( $item->get_meta( '_boxbuilder_items', true ) )
         ) {
             $include_tax = 'incl' === get_option( 'woocommerce_tax_display_cart', 'excl' );
+            $args        = array( 'currency' => $order->get_currency() );
 
-            $data['order_price'] = wc_price(
-                $order->get_line_total( $data['item'], $include_tax ),
-                array( 'currency' => $order->get_currency() )
-            );
+            // Precio unitario realmente cobrado por caja y total de la línea.
+            $unit = $order->get_item_total( $item, $include_tax, true );
+            $line = $order->get_line_total( $item, $include_tax, true );
+
+            // Distintas plantillas leen distintos campos: los alineamos todos.
+            $data['single_price'] = wc_price( $unit, $args );
+            $data['price']        = wc_price( $unit, $args );
+            $data['order_price']  = wc_price( $line, $args );
+        }
+
+        // Depuración: define( 'BOXBUILDER_DEBUG_INVOICE', true ); en wp-config.php
+        if ( defined( 'BOXBUILDER_DEBUG_INVOICE' ) && BOXBUILDER_DEBUG_INVOICE && $product instanceof WC_Product_BoxBuilder ) {
+            $debug = array();
+
+            foreach ( $data as $key => $value ) {
+                if ( is_scalar( $value ) ) {
+                    $debug[ $key ] = wp_strip_all_tags( (string) $value );
+                }
+            }
+
+            error_log( 'BoxBuilder invoice item (' . $document_type . '): ' . wp_json_encode( $debug ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
         }
 
         $data['name'] = $this->append_order_item_contents(
             $data['name'],
-            $data['item'],
+            $item,
             false
         );
 
@@ -617,6 +666,12 @@ class BoxBuilder_Cart {
         $contents_label = __( 'Contenido de la caja', 'boxbuilder-woocommerce' );
 
         foreach ( $formatted_meta as $meta_id => $meta ) {
+            // «unit_qty» es un dato interno para la factura: no se muestra al cliente.
+            if ( isset( $meta->key ) && 'unit_qty' === $meta->key ) {
+                unset( $formatted_meta[ $meta_id ] );
+                continue;
+            }
+
             if (
                 isset( $meta->display_key )
                 && $contents_label === $meta->display_key
