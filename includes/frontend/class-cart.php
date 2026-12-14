@@ -101,10 +101,10 @@ class BoxBuilder_Cart {
             10,
             3
         );
-        // Unidades de la caja en el meta «unit_qty» (el que usan las facturas de la tienda).
+        // Metadatos extra opcionales en la línea de la caja (filtro boxbuilder_order_item_extra_meta).
         add_action(
             'woocommerce_checkout_create_order_line_item',
-            array( $this, 'add_unit_qty_meta' ),
+            array( $this, 'add_extra_order_item_meta' ),
             99,
             3
         );
@@ -415,25 +415,41 @@ class BoxBuilder_Cart {
     }
 
     /**
-     * Guarda en la línea de la caja el meta «unit_qty» con el número de cajas,
-     * para que la columna «Metadatos del artículo» de la factura no salga vacía.
-     * Si otro plugin ya lo ha guardado, no se toca.
+     * Permite a otros plugins, al tema o a un fragmento de código añadir metadatos
+     * propios a la línea de pedido de una caja (p. ej. un campo de unidades que lea
+     * una plantilla de factura). Por defecto no añade nada.
+     *
+     * Uso:
+     * add_filter( 'boxbuilder_order_item_extra_meta', function ( $meta, $item, $cart_item ) {
+     *     $meta['mi_clave'] = $cart_item['quantity'];
+     *     return $meta;
+     * }, 10, 3 );
+     *
+     * Si la línea ya tiene esa clave, no se sobrescribe.
      */
-    public function add_unit_qty_meta( $item, $cart_item_key, $values ) {
+    public function add_extra_order_item_meta( $item, $cart_item_key, $values ) {
 
         if ( empty( $this->get_selection( $values ) ) ) {
             return;
         }
 
-        $current = $item->get_meta( 'unit_qty', true );
+        $extra = apply_filters( 'boxbuilder_order_item_extra_meta', array(), $item, $values );
 
-        if ( '' !== $current && null !== $current ) {
+        if ( ! is_array( $extra ) ) {
             return;
         }
 
-        $quantity = isset( $values['quantity'] ) ? absint( $values['quantity'] ) : 1;
+        foreach ( $extra as $key => $value ) {
+            if ( ! is_string( $key ) || '' === $key || ! is_scalar( $value ) ) {
+                continue;
+            }
 
-        $item->update_meta_data( 'unit_qty', max( 1, $quantity ) );
+            $current = $item->get_meta( $key, true );
+
+            if ( '' === $current || null === $current ) {
+                $item->update_meta_data( $key, $value );
+            }
+        }
     }
 
     public function append_order_item_contents( $name, $item, $is_visible ) {
@@ -666,12 +682,6 @@ class BoxBuilder_Cart {
         $contents_label = __( 'Contenido de la caja', 'boxbuilder-woocommerce' );
 
         foreach ( $formatted_meta as $meta_id => $meta ) {
-            // «unit_qty» es un dato interno para la factura: no se muestra al cliente.
-            if ( isset( $meta->key ) && 'unit_qty' === $meta->key ) {
-                unset( $formatted_meta[ $meta_id ] );
-                continue;
-            }
-
             if (
                 isset( $meta->display_key )
                 && $contents_label === $meta->display_key
