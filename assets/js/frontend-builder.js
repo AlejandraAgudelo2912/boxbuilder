@@ -1,4 +1,3 @@
-
 document.addEventListener('DOMContentLoaded', function () {
 
     const builders = document.querySelectorAll('.boxbuilder-builder[data-pricing-mode]');

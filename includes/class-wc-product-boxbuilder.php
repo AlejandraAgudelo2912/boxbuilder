@@ -601,6 +601,46 @@ class WC_Product_BoxBuilder extends WC_Product {
         return round( $total, wc_get_price_decimals() );
     }
 
+    /**
+     * Convierte el precio de la línea de la caja en el importe que ve el cliente.
+     */
+    public function get_display_price_for( $price ) {
+
+        return round(
+            (float) wc_get_price_to_display(
+                $this,
+                array(
+                    'price' => (float) $price,
+                    'qty'   => 1,
+                )
+            ),
+            wc_get_price_decimals()
+        );
+    }
+
+    /**
+     * Presupuesto de una selección: usa exactamente el mismo cálculo que el carrito.
+     */
+    public function get_quote( $quantities, $replacements = array() ) {
+
+        if ( ! is_array( $quantities ) ) {
+            $quantities = array();
+        }
+
+        if ( ! is_array( $replacements ) ) {
+            $replacements = array();
+        }
+
+        $selection  = $this->normalize_selection( $quantities, $replacements );
+        $normalized = $this->normalize_replacements( $quantities, $replacements );
+        $price      = $this->calculate_price( $selection, $normalized );
+
+        return array(
+            'price'         => $price,
+            'display_price' => $this->get_display_price_for( $price ),
+        );
+    }
+
     private function is_item_available( $item_product ) {
 
         if (

@@ -1,9 +1,8 @@
-
 <?php
 /**
  * Plugin Name: BoxBuilder for WooCommerce
  * Description: Crea paquetes y cajas de productos personalizables para WooCommerce.
- * Version: 0.3.0
+ * Version: 0.3.1
  * Author: Alejandra y Mariano
  * Text Domain: boxbuilder-woocommerce
  * Requires Plugins: woocommerce
@@ -26,7 +25,7 @@ function boxbuilder_declare_hpos_compatibility() {
 
 add_action( 'before_woocommerce_init', 'boxbuilder_declare_hpos_compatibility' );
 
-define( 'BOXBUILDER_VERSION', '0.3.0' );
+define( 'BOXBUILDER_VERSION', '0.3.1' );
 define( 'BOXBUILDER_PATH', plugin_dir_path( __FILE__ ) );
 define( 'BOXBUILDER_URL', plugin_dir_url( __FILE__ ) );
 
