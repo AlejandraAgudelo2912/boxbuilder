@@ -45,6 +45,7 @@ function boxbuilder_init() {
     // Clase del frontend.
     require_once BOXBUILDER_PATH . 'includes/frontend/class-frontend.php';
     require_once BOXBUILDER_PATH . 'includes/frontend/class-cart.php';
+    require_once BOXBUILDER_PATH . 'includes/frontend/class-taxes.php';
 
     // Inicializar administración.
     new BoxBuilder_Admin();
@@ -54,6 +55,9 @@ function boxbuilder_init() {
 
     // Carrito, precios y pedidos.
     new BoxBuilder_Cart();
+
+    // Impuestos por componente y desglose en facturas.
+    new BoxBuilder_Taxes();
 }
 
 add_action( 'woocommerce_loaded', 'boxbuilder_init', 20 );

@@ -9,6 +9,10 @@ class BoxBuilder_Cart {
     const ITEMS_KEY = 'boxbuilder_items';
     const REPLACEMENTS_KEY = 'boxbuilder_replacements';
     const STOCK_META_KEY = '_boxbuilder_components_stock';
+    const TAX_BASES_KEY = '_boxbuilder_tax_bases';
+    const TAX_SNAPSHOT_KEY = '_boxbuilder_tax_snapshot';
+
+    private $restoring_order_taxes = false;
 
     /**
      * Pedido cuya factura se está generando (pila, por si hay documentos anidados).
@@ -81,6 +85,7 @@ class BoxBuilder_Cart {
             10,
             1
         );
+        // Los impuestos por componente se calculan en BoxBuilder_Taxes.
         add_action(
             'woocommerce_check_cart_items',
             array( $this, 'validate_cart_selections' )
@@ -248,6 +253,297 @@ class BoxBuilder_Cart {
         }
     }
 
+    public function apply_component_taxes( $cart ) {
+
+        if ( ! $cart instanceof WC_Cart || ! wc_tax_enabled() ) {
+            return;
+        }
+
+        $contents_total_delta = 0.0;
+        $contents_tax_delta   = 0.0;
+        $discount_tax_delta   = 0.0;
+        $has_boxbuilder       = false;
+        $tax_inclusive        = wc_prices_include_tax();
+        $customer             = $cart->get_customer();
+        $tax_exempt           = $customer && $customer->get_is_vat_exempt();
+
+        foreach ( $cart->get_cart() as $cart_item_key => $cart_item ) {
+            $selection = $this->get_selection( $cart_item );
+            $box       = wc_get_product( isset( $cart_item['product_id'] ) ? $cart_item['product_id'] : 0 );
+
+            if ( empty( $selection ) || ! $box instanceof WC_Product_BoxBuilder ) {
+                continue;
+            }
+
+            $has_boxbuilder = true;
+            $line              = $cart->cart_contents[ $cart_item_key ];
+            $old_subtotal      = (float) $line['line_subtotal'];
+            $old_subtotal_tax  = (float) $line['line_subtotal_tax'];
+            $old_total         = (float) $line['line_total'];
+            $old_total_tax     = (float) $line['line_tax'];
+            $subtotal_amount   = $tax_inclusive ? $old_subtotal + $old_subtotal_tax : $old_subtotal;
+            $total_amount      = $tax_inclusive ? $old_total + $old_total_tax : $old_total;
+            $allocations       = $this->get_component_tax_allocations(
+                $box,
+                $selection,
+                $this->get_replacements( $cart_item )
+            );
+
+            if ( empty( $allocations ) ) {
+                continue;
+            }
+
+            $subtotal_result = $this->calculate_component_tax_data(
+                $allocations,
+                $subtotal_amount,
+                $tax_inclusive,
+                $tax_exempt,
+                $customer
+            );
+            $total_result = $this->calculate_component_tax_data(
+                $allocations,
+                $total_amount,
+                $tax_inclusive,
+                $tax_exempt,
+                $customer
+            );
+
+            $new_subtotal_tax = $this->get_line_tax_total( $subtotal_result['taxes'] );
+            $new_total_tax    = $this->get_line_tax_total( $total_result['taxes'] );
+            $new_subtotal     = $tax_inclusive
+                ? $subtotal_amount - array_sum( $subtotal_result['taxes'] )
+                : $subtotal_amount;
+            $new_total = $tax_inclusive
+                ? $total_amount - array_sum( $total_result['taxes'] )
+                : $total_amount;
+
+            if ( ! $tax_inclusive ) {
+                $contents_total_delta += $new_total - $old_total;
+                $contents_tax_delta   += $new_total_tax - $old_total_tax;
+            }
+            $discount_tax_delta   += ( $new_subtotal_tax - $new_total_tax ) - ( $old_subtotal_tax - $old_total_tax );
+
+            $cart->cart_contents[ $cart_item_key ]['line_subtotal']     = $new_subtotal;
+            $cart->cart_contents[ $cart_item_key ]['line_subtotal_tax'] = $new_subtotal_tax;
+            $cart->cart_contents[ $cart_item_key ]['line_total']        = $new_total;
+            $cart->cart_contents[ $cart_item_key ]['line_tax']          = $new_total_tax;
+            $cart->cart_contents[ $cart_item_key ]['line_tax_data']      = array(
+                'subtotal' => $subtotal_result['taxes'],
+                'total'    => $total_result['taxes'],
+            );
+            $cart->cart_contents[ $cart_item_key ][ self::TAX_BASES_KEY ] = array(
+                'subtotal' => $subtotal_result['bases'],
+                'total'    => $total_result['bases'],
+            );
+            $cart->cart_contents[ $cart_item_key ][ self::TAX_SNAPSHOT_KEY ] = array(
+                'line_subtotal'     => $new_subtotal,
+                'line_subtotal_tax' => $new_subtotal_tax,
+                'line_total'        => $new_total,
+                'line_tax'          => $new_total_tax,
+                'line_tax_data'     => array(
+                    'subtotal' => $subtotal_result['taxes'],
+                    'total'    => $total_result['taxes'],
+                ),
+            );
+        }
+
+        if ( ! $has_boxbuilder ) {
+            return;
+        }
+
+        $cart_taxes          = array();
+        $cart_subtotal       = 0.0;
+        $cart_contents_total = 0.0;
+        $cart_subtotal_tax   = 0.0;
+        $cart_contents_tax   = 0.0;
+
+        foreach ( $cart->get_cart() as $line ) {
+            $cart_subtotal       += (float) $line['line_subtotal'];
+            $cart_contents_total += (float) $line['line_total'];
+            $cart_subtotal_tax   += (float) $line['line_subtotal_tax'];
+            $cart_contents_tax   += (float) $line['line_tax'];
+
+            if ( empty( $line['line_tax_data']['total'] ) || ! is_array( $line['line_tax_data']['total'] ) ) {
+                continue;
+            }
+
+            foreach ( $line['line_tax_data']['total'] as $rate_id => $tax ) {
+                $rounded_tax = $this->round_cart_line_tax( $tax );
+                $cart_taxes[ $rate_id ] = isset( $cart_taxes[ $rate_id ] )
+                    ? $cart_taxes[ $rate_id ] + $rounded_tax
+                    : $rounded_tax;
+            }
+        }
+
+        $cart->set_subtotal( $cart_subtotal );
+        $cart->set_subtotal_tax( $cart_subtotal_tax );
+        $cart->set_cart_contents_total( $cart_contents_total );
+        $cart->set_cart_contents_tax( $cart_contents_tax );
+        $cart->set_cart_contents_taxes( $cart_taxes );
+
+        $discount_tax = (float) $cart->get_discount_tax() + $discount_tax_delta;
+        $cart->set_discount_tax( $discount_tax );
+
+        if ( $tax_inclusive ) {
+            $cart->set_discount_total( (float) $cart->get_discount_total() - $discount_tax_delta );
+        }
+
+        $coupon_tax_totals = $cart->get_coupon_discount_tax_totals();
+        $coupon_discounts  = $cart->get_coupon_discount_totals();
+        $discount_amount   = array_sum( $coupon_discounts );
+
+        if ( 0.0 !== $discount_tax_delta && $discount_amount > 0 ) {
+            foreach ( $coupon_tax_totals as $code => $coupon_tax ) {
+                $coupon_tax_totals[ $code ] = (float) $coupon_tax
+                    + $discount_tax_delta * ( (float) ( isset( $coupon_discounts[ $code ] ) ? $coupon_discounts[ $code ] : 0 ) / $discount_amount );
+            }
+            $cart->set_coupon_discount_tax_totals( $coupon_tax_totals );
+        }
+
+        $cart->set_total_tax( $cart_contents_tax + (float) $cart->get_fee_tax() + (float) $cart->get_shipping_tax() );
+        $cart->set_total(
+            max(
+                0,
+                (float) $cart->get_total( 'edit' ) + $contents_total_delta + $contents_tax_delta
+            )
+        );
+    }
+
+    private function get_component_tax_allocations( $box, $selection, $replacements ) {
+
+        $configured = $box->get_box_items();
+        $replaced   = array_map( 'absint', array_values( (array) $replacements ) );
+        $fixed      = 'fixed' === $box->get_pricing_mode();
+        $fixed_items  = array();
+        $extras       = array();
+
+        foreach ( $selection as $item_id => $quantity ) {
+            $product  = wc_get_product( $item_id );
+            $quantity = absint( $quantity );
+
+            if ( ! $product || ! $quantity ) {
+                continue;
+            }
+
+            $is_fixed_component = $fixed && (
+                isset( $configured[ $item_id ] )
+                || in_array( absint( $item_id ), $replaced, true )
+            );
+            $entry = array(
+                'product'  => $product,
+                'quantity' => $quantity,
+                'weight'   => max( 0, (float) $product->get_price() * $quantity ),
+                'amount'   => 0.0,
+            );
+
+            if ( $is_fixed_component ) {
+                $fixed_items[] = $entry;
+            } else {
+                $entry['amount'] = $entry['weight'];
+                $extras[]        = $entry;
+            }
+        }
+
+        if ( $fixed && ! empty( $fixed_items ) ) {
+            $fixed_price = max( 0, (float) $box->get_price() );
+            $weight_sum  = array_sum( array_column( $fixed_items, 'weight' ) );
+
+            if ( $weight_sum <= 0 ) {
+                $weight_sum = array_sum( array_column( $fixed_items, 'quantity' ) );
+                foreach ( $fixed_items as &$entry ) {
+                    $entry['weight'] = $entry['quantity'];
+                }
+                unset( $entry );
+            }
+
+            foreach ( $fixed_items as &$entry ) {
+                $entry['amount'] = $weight_sum > 0
+                    ? $fixed_price * $entry['weight'] / $weight_sum
+                    : 0;
+            }
+            unset( $entry );
+        } else {
+            foreach ( $fixed_items as &$entry ) {
+                $entry['amount'] = $entry['weight'];
+            }
+            unset( $entry );
+        }
+
+        return array_merge( $fixed_items, $extras );
+    }
+
+    private function calculate_component_tax_data( $allocations, $amount, $tax_inclusive, $tax_exempt, $customer ) {
+
+        $taxes = array();
+        $bases = array();
+        $taxable_base_total = 0.0;
+        $sum   = array_sum( array_column( $allocations, 'amount' ) );
+
+        foreach ( $allocations as $allocation ) {
+            $product = $allocation['product'];
+            $share   = $sum > 0 ? $allocation['amount'] / $sum : 0;
+            $part    = (float) $amount * $share;
+            $rates   = array();
+
+            if ( ! $tax_exempt && $product->is_taxable() ) {
+                $rates = WC_Tax::get_rates( $product->get_tax_class(), $customer );
+            }
+
+            $part_taxes = $rates ? WC_Tax::calc_tax( $part, $rates, $tax_inclusive ) : array();
+            $base       = $tax_inclusive ? $part - array_sum( $part_taxes ) : $part;
+
+            if ( empty( $rates ) ) {
+                $bases['exempt'] = isset( $bases['exempt'] ) ? $bases['exempt'] + $base : $base;
+                continue;
+            }
+
+            $taxable_base_total += $base;
+
+            foreach ( $rates as $rate_id => $rate ) {
+                $rate_base = $base;
+
+                if ( 'yes' === $rate['compound'] && (float) $rate['rate'] > 0 ) {
+                    $rate_base = (float) ( isset( $part_taxes[ $rate_id ] ) ? $part_taxes[ $rate_id ] : 0 )
+                        * 100 / (float) $rate['rate'];
+                }
+
+                $taxes[ $rate_id ] = isset( $taxes[ $rate_id ] )
+                    ? $taxes[ $rate_id ] + ( isset( $part_taxes[ $rate_id ] ) ? $part_taxes[ $rate_id ] : 0 )
+                    : ( isset( $part_taxes[ $rate_id ] ) ? $part_taxes[ $rate_id ] : 0 );
+                $bases[ $rate_id ] = isset( $bases[ $rate_id ] )
+                    ? $bases[ $rate_id ] + $rate_base
+                    : $rate_base;
+            }
+        }
+
+        if ( $taxable_base_total > 0 ) {
+            $bases['taxable_total'] = $taxable_base_total;
+        }
+
+        return array(
+            'taxes' => $taxes,
+            'bases' => $bases,
+        );
+    }
+
+    private function get_line_tax_total( $taxes ) {
+
+        $total = 0.0;
+
+        foreach ( $taxes as $tax ) {
+            $total += $this->round_cart_line_tax( $tax );
+        }
+
+        return $total;
+    }
+
+    private function round_cart_line_tax( $tax ) {
+
+        return 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' )
+            ? (float) $tax
+            : wc_round_tax_total( $tax );
+    }
+
     public function validate_cart_selections() {
 
         if ( ! WC()->cart ) {
@@ -407,10 +703,77 @@ class BoxBuilder_Cart {
         $item->add_meta_data( '_boxbuilder_items', $snapshot, true );
         $item->add_meta_data( self::STOCK_META_KEY, $stock_quantities, true );
 
+        if ( isset( $values[ self::TAX_BASES_KEY ] ) && is_array( $values[ self::TAX_BASES_KEY ] ) ) {
+            $item->add_meta_data( self::TAX_BASES_KEY, $values[ self::TAX_BASES_KEY ], true );
+        }
+
+        if ( isset( $values[ self::TAX_SNAPSHOT_KEY ] ) && is_array( $values[ self::TAX_SNAPSHOT_KEY ] ) ) {
+            $item->add_meta_data( self::TAX_SNAPSHOT_KEY, $values[ self::TAX_SNAPSHOT_KEY ], true );
+        }
+
         $replacements = $this->get_replacements( $values );
 
         if ( ! empty( $replacements ) ) {
             $item->add_meta_data( '_boxbuilder_replacements', $replacements, true );
+        }
+    }
+
+    public function restore_component_order_taxes( $and_taxes, $order ) {
+
+        if (
+            ! $and_taxes
+            || $this->restoring_order_taxes
+            || ! $order instanceof WC_Order
+            || ! wc_tax_enabled()
+        ) {
+            return;
+        }
+
+        $restored_items = 0;
+
+        foreach ( $order->get_items( 'line_item' ) as $item ) {
+            if ( ! $item instanceof WC_Order_Item_Product ) {
+                continue;
+            }
+
+            $snapshot = $item->get_meta( self::TAX_SNAPSHOT_KEY, true );
+
+            if (
+                ! is_array( $snapshot )
+                || ! isset(
+                    $snapshot['line_subtotal'],
+                    $snapshot['line_subtotal_tax'],
+                    $snapshot['line_total'],
+                    $snapshot['line_tax'],
+                    $snapshot['line_tax_data']['subtotal'],
+                    $snapshot['line_tax_data']['total']
+                )
+                || ! is_array( $snapshot['line_tax_data']['subtotal'] )
+                || ! is_array( $snapshot['line_tax_data']['total'] )
+            ) {
+                continue;
+            }
+
+            $item->set_subtotal( $snapshot['line_subtotal'] );
+            $item->set_subtotal_tax( $snapshot['line_subtotal_tax'] );
+            $item->set_total( $snapshot['line_total'] );
+            $item->set_total_tax( $snapshot['line_tax'] );
+            $item->set_taxes( $snapshot['line_tax_data'] );
+            $item->save();
+            $restored_items++;
+        }
+
+        if ( ! $restored_items ) {
+            return;
+        }
+
+        $this->restoring_order_taxes = true;
+
+        try {
+            $order->update_taxes();
+            $order->calculate_totals( false );
+        } finally {
+            $this->restoring_order_taxes = false;
         }
     }
 
@@ -665,6 +1028,165 @@ class BoxBuilder_Cart {
         );
 
         return $data;
+    }
+
+    public function add_wcpdf_tax_breakdown( $totals, $order ) {
+
+        if ( ! is_array( $totals ) || ! $order instanceof WC_Order || ! wc_tax_enabled() ) {
+            return $totals;
+        }
+
+        $has_boxbuilder = false;
+        $rate_bases  = array();
+        $rate_taxes  = array();
+        $exempt_base = 0.0;
+        $taxable_base_total = 0.0;
+
+        foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item ) {
+            $is_boxbuilder_item = (
+                $item instanceof WC_Order_Item_Product
+                && is_array( $item->get_meta( '_boxbuilder_items', true ) )
+            );
+
+            if ( $is_boxbuilder_item ) {
+                $has_boxbuilder = true;
+            }
+
+            $item_taxes = $item->get_taxes();
+            $tax_data   = isset( $item_taxes['total'] ) && is_array( $item_taxes['total'] )
+                ? $item_taxes['total']
+                : array();
+            $stored_bases = $item instanceof WC_Order_Item_Product
+                ? $item->get_meta( self::TAX_BASES_KEY, true )
+                : array();
+            $stored_bases = is_array( $stored_bases ) && isset( $stored_bases['total'] ) && is_array( $stored_bases['total'] )
+                ? $stored_bases['total']
+                : array();
+
+            $stored_rate_ids = array_map(
+                'absint',
+                array_filter( array_keys( $stored_bases ), 'is_numeric' )
+            );
+            $item_rate_ids = array_map( 'absint', array_keys( $tax_data ) );
+            sort( $stored_rate_ids );
+            sort( $item_rate_ids );
+            $has_complete_breakdown = $is_boxbuilder_item
+                && ! empty( $stored_rate_ids )
+                && $stored_rate_ids === $item_rate_ids;
+
+            if ( $has_complete_breakdown && isset( $stored_bases['taxable_total'] ) ) {
+                $taxable_base_total += (float) $stored_bases['taxable_total'];
+            } elseif ( ! empty( $tax_data ) ) {
+                $taxable_base_total += (float) $item->get_total();
+            }
+
+            foreach ( $tax_data as $rate_id => $tax ) {
+                $rate_id = absint( $rate_id );
+                $base    = $has_complete_breakdown && isset( $stored_bases[ $rate_id ] )
+                    ? (float) $stored_bases[ $rate_id ]
+                    : (float) $item->get_total();
+
+                $rate_bases[ $rate_id ] = isset( $rate_bases[ $rate_id ] )
+                    ? $rate_bases[ $rate_id ] + $base
+                    : $base;
+                $rate_taxes[ $rate_id ] = isset( $rate_taxes[ $rate_id ] )
+                    ? $rate_taxes[ $rate_id ] + (float) $tax
+                    : (float) $tax;
+            }
+
+            if ( $has_complete_breakdown && isset( $stored_bases['exempt'] ) ) {
+                $exempt_base += (float) $stored_bases['exempt'];
+            } elseif ( empty( $tax_data ) ) {
+                $exempt_base += isset( $stored_bases['exempt'] )
+                    ? (float) $stored_bases['exempt']
+                    : (float) $item->get_total();
+            }
+        }
+
+        $order_tax_items = $order->get_taxes();
+
+        if ( ! empty( $order_tax_items ) ) {
+            $rate_taxes = array();
+
+            foreach ( $order_tax_items as $tax_item ) {
+                $rate_id = absint( $tax_item->get_rate_id() );
+                $rate_taxes[ $rate_id ] = (float) $tax_item->get_tax_total()
+                    + (float) $tax_item->get_shipping_tax_total();
+            }
+        }
+
+        if ( ! $has_boxbuilder || ( empty( $rate_bases ) && 0.0 === $exempt_base ) ) {
+            return $totals;
+        }
+
+        $rows = array();
+
+        foreach ( $rate_bases as $rate_id => $base ) {
+            $name    = WC_Tax::get_rate_label( $rate_id );
+            $percent = WC_Tax::get_rate_percent( $rate_id );
+
+            if ( false === strpos( $name, $percent ) ) {
+                $name = trim( $name . ' ' . $percent );
+            }
+
+            $rows[ 'boxbuilder_tax_base_' . $rate_id ] = array(
+                'label' => sprintf(
+                    /* translators: %s: tax label and rate. */
+                    __( 'Base imponible %s', 'boxbuilder-woocommerce' ),
+                    $name
+                ),
+                'value' => wc_price( $base, array( 'currency' => $order->get_currency() ) ),
+            );
+            $rows[ 'boxbuilder_tax_rate_' . $rate_id ] = array(
+                'label' => $name,
+                'value' => wc_price(
+                    isset( $rate_taxes[ $rate_id ] ) ? $rate_taxes[ $rate_id ] : 0,
+                    array( 'currency' => $order->get_currency() )
+                ),
+            );
+        }
+
+        if ( $exempt_base > 0 ) {
+            $rows['boxbuilder_tax_base_exempt'] = array(
+                'label' => __( 'Base imponible exenta / IVA 0 %', 'boxbuilder-woocommerce' ),
+                'value' => wc_price( $exempt_base, array( 'currency' => $order->get_currency() ) ),
+            );
+        }
+
+        $tax_base_total = $taxable_base_total + $exempt_base;
+        $rows['boxbuilder_tax_base_total'] = array(
+            'label' => __( 'Total de bases imponibles', 'boxbuilder-woocommerce' ),
+            'value' => wc_price( $tax_base_total, array( 'currency' => $order->get_currency() ) ),
+        );
+        $rows['boxbuilder_tax_total'] = array(
+            'label' => __( 'Total de impuestos', 'boxbuilder-woocommerce' ),
+            'value' => wc_price( $order->get_total_tax(), array( 'currency' => $order->get_currency() ) ),
+        );
+
+        $result        = array();
+        $rows_inserted = false;
+
+        foreach ( $totals as $key => $total ) {
+            if (
+                in_array( $key, array( 'tax', 'taxes' ), true )
+                || ( isset( $total['type'] ) && 'tax' === $total['type'] )
+            ) {
+                if ( ! $rows_inserted ) {
+                    $result        = array_merge( $result, $rows );
+                    $rows_inserted = true;
+                }
+                continue;
+            }
+
+            if ( 'order_total' === $key && ! $rows_inserted ) {
+                $result        = array_merge( $result, $rows );
+                $rows_inserted = true;
+            }
+
+            $result[ $key ] = $total;
+        }
+
+        return $result;
     }
 
     public function hide_duplicate_order_item_contents( $formatted_meta, $item ) {
