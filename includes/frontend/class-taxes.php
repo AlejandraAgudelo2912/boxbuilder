@@ -19,6 +19,8 @@ class BoxBuilder_Taxes {
         add_action( 'woocommerce_checkout_create_order_line_item', array( $this, 'save_parts' ), 20, 3 );
         add_action( 'woocommerce_order_item_after_calculate_taxes', array( $this, 'order_item_taxes' ), 20, 2 );
         add_filter( 'wpo_wcpdf_raw_order_totals', array( $this, 'invoice_totals' ), 10, 2 );
+        // A la izquierda: hay plantillas cuyos totales, a la derecha, pisan
+        // cualquier contenido impreso en esa zona.
         add_action( 'wpo_wcpdf_after_order_details', array( $this, 'invoice_tax_table' ), 10, 2 );
     }
 
@@ -393,7 +395,7 @@ class BoxBuilder_Taxes {
             );
         };
 
-        echo '<table class="boxbuilder-tax-table" style="width:55%;margin:8mm 0 0 45%;border-collapse:collapse;page-break-inside:avoid;">';
+        echo '<table class="boxbuilder-tax-table" style="width:55%;margin:0;border-collapse:collapse;page-break-inside:avoid;">';
         $row( 'th', __( 'Tipo IVA', 'boxbuilder-woocommerce' ), esc_html__( 'Base', 'boxbuilder-woocommerce' ), esc_html__( 'Cuota', 'boxbuilder-woocommerce' ), 'border-bottom:1.5pt solid #000;' );
 
         foreach ( $lines as $name => $line ) {
@@ -403,6 +405,7 @@ class BoxBuilder_Taxes {
         $row( 'th', __( 'Total', 'boxbuilder-woocommerce' ), wc_price( $bases['total'], $args ), wc_price( $order->get_total_tax(), $args ), 'border-top:1.5pt solid #000;' );
         echo '</table>';
     }
+    
 
     private function has_box( $order ) {
 
