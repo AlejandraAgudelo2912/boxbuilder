@@ -19,6 +19,7 @@ class BoxBuilder_Taxes {
         add_action( 'woocommerce_checkout_create_order_line_item', array( $this, 'save_parts' ), 20, 3 );
         add_action( 'woocommerce_order_item_after_calculate_taxes', array( $this, 'order_item_taxes' ), 20, 2 );
         add_filter( 'wpo_wcpdf_raw_order_totals', array( $this, 'invoice_totals' ), 10, 2 );
+        add_action( 'wpo_wcpdf_after_order_details', array( $this, 'invoice_tax_table' ), 10, 2 );
     }
 
     public function cart_item_rates( $rates, $item, $cart ) {
@@ -345,60 +346,92 @@ class BoxBuilder_Taxes {
         );
     }
 
+    /** Cuadro «Tipo / Base / Cuota» debajo de los totales de la factura. */
+    public function invoice_tax_table( $document_type, $order ) {
+
+        if ( 'invoice' !== $document_type || ! $order instanceof WC_Order || ! $this->has_box( $order ) ) {
+            return;
+        }
+
+        $bases = $this->get_order_tax_bases( $order );
+        $lines = array();
+
+        // Dos clases de impuesto con el mismo porcentaje comparten fila.
+        foreach ( $order->get_taxes() as $tax ) {
+            $rate_id = $tax->get_rate_id();
+            $percent = $tax->get_rate_percent();
+            $name    = null === $percent ? $tax->get_label() : wc_format_localized_decimal( $percent ) . ' %';
+
+            if ( ! isset( $lines[ $name ] ) ) {
+                $lines[ $name ] = array( 'order' => (float) $percent, 'base' => 0.0, 'tax' => 0.0 );
+            }
+
+            $lines[ $name ]['base'] += isset( $bases['rates'][ $rate_id ] ) ? $bases['rates'][ $rate_id ] : 0;
+            $lines[ $name ]['tax']  += (float) $tax->get_tax_total() + (float) $tax->get_shipping_tax_total();
+        }
+
+        uasort(
+            $lines,
+            function ( $a, $b ) {
+                return $b['order'] <=> $a['order'];
+            }
+        );
+
+        if ( $bases['exempt'] > 0 ) {
+            $lines[ __( 'Exento', 'boxbuilder-woocommerce' ) ] = array( 'base' => $bases['exempt'], 'tax' => 0 );
+        }
+
+        $args = array( 'currency' => $order->get_currency() );
+        $row  = function ( $tag, $name, $base, $tax, $style ) {
+            printf(
+                '<tr><%1$s style="text-align:left;%5$s">%2$s</%1$s><%1$s style="text-align:right;%5$s">%3$s</%1$s><%1$s style="text-align:right;%5$s">%4$s</%1$s></tr>',
+                tag_escape( $tag ),
+                esc_html( $name ),
+                wp_kses_post( $base ),
+                wp_kses_post( $tax ),
+                esc_attr( 'padding:4px 6px;' . $style )
+            );
+        };
+
+        echo '<table class="boxbuilder-tax-table" style="width:55%;margin:8mm 0 0 45%;border-collapse:collapse;page-break-inside:avoid;">';
+        $row( 'th', __( 'Tipo IVA', 'boxbuilder-woocommerce' ), esc_html__( 'Base', 'boxbuilder-woocommerce' ), esc_html__( 'Cuota', 'boxbuilder-woocommerce' ), 'border-bottom:1.5pt solid #000;' );
+
+        foreach ( $lines as $name => $line ) {
+            $row( 'td', $name, wc_price( $line['base'], $args ), wc_price( $line['tax'], $args ), 'border-bottom:0.5pt solid #ccc;' );
+        }
+
+        $row( 'th', __( 'Total', 'boxbuilder-woocommerce' ), wc_price( $bases['total'], $args ), wc_price( $order->get_total_tax(), $args ), 'border-top:1.5pt solid #000;' );
+        echo '</table>';
+    }
+
+    private function has_box( $order ) {
+
+        foreach ( $order->get_items() as $item ) {
+            if ( $item->get_meta( self::PARTS_META, true ) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function invoice_totals( $totals, $order ) {
 
         if ( ! is_array( $totals ) || ! $order instanceof WC_Order ) {
             return $totals;
         }
 
-        $has_box = false;
-
-        foreach ( $order->get_items() as $item ) {
-            $has_box = $has_box || (bool) $item->get_meta( self::PARTS_META, true );
-        }
-
-        if ( ! $has_box ) {
+        if ( ! $this->has_box( $order ) ) {
             return $totals;
         }
 
-        $bases = $this->get_order_tax_bases( $order );
-        $args  = array( 'currency' => $order->get_currency() );
-        $rows  = array();
-        $row   = function ( $key, $label, $amount ) use ( &$rows, $args ) {
-            $rows[ 'boxbuilder_' . $key ] = array(
-                'label' => $label,
-                'value' => wc_price( $amount, $args ),
-            );
-        };
-
-        // Dos clases de impuesto con el mismo tipo se muestran en una sola fila.
-        $groups = array();
-
-        foreach ( $order->get_taxes() as $tax ) {
-            $rate_id = $tax->get_rate_id();
-            $name    = $tax->get_label();
-
-            if ( false === strpos( $name, '%' ) && null !== $tax->get_rate_percent() ) {
-                $name .= ' ' . wc_format_localized_decimal( $tax->get_rate_percent() ) . ' %';
-            }
-
-            if ( ! isset( $groups[ $name ] ) ) {
-                $groups[ $name ] = array(
-                    'id'   => $rate_id,
-                    'base' => 0.0,
-                    'tax'  => 0.0,
-                );
-            }
-
-            $groups[ $name ]['base'] += isset( $bases['rates'][ $rate_id ] ) ? $bases['rates'][ $rate_id ] : 0;
-            $groups[ $name ]['tax']  += (float) $tax->get_tax_total() + (float) $tax->get_shipping_tax_total();
-        }
-
-        foreach ( $groups as $name => $group ) {
-            $row( 'tax_rate_' . $group['id'], $name, $group['tax'] );
-        }
-
-        $row( 'tax_total', __( 'Total de impuestos', 'boxbuilder-woocommerce' ), $order->get_total_tax() );
+        // El desglose por tipos va en un cuadro aparte; aquí solo la suma.
+        $rows = array(
+            'boxbuilder_tax_total' => array(
+                'label' => __( 'Total de impuestos', 'boxbuilder-woocommerce' ),
+                'value' => wc_price( $order->get_total_tax(), array( 'currency' => $order->get_currency() ) ),
+            ),
+        );
 
         $result   = array();
         $inserted = false;
